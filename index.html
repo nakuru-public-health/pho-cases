@@ -46,7 +46,7 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--ln);padding
 <script>
 const SUPA_URL="https://irlxnufleqvwkrpcuszp.supabase.co",SUPA_KEY="sb_publishable_5wVYVDZIHon3AgA7p_kxJA_SxlU-sgH";
 const CLOUD=/^https:\/\//.test(SUPA_URL)&&SUPA_KEY.length>40;
-let sb=null,me=null,picCache={},snap={},libSnap="",syncing=false,again=false,demo=false,realCases=null,realRM=null,labFile=null,labCache={},RM=new Date().toISOString().slice(0,7);
+let sb=null,me=null,picCache={},snap={},libSnap="",syncing=false,again=false,demo=false,realCases=null,realRM=null,labFiles=[],labCache={},RM=new Date().toISOString().slice(0,7);
 const TESTMSG="Test mode: records are saved on this device only. Connect the county database to share records between officers.";
 const STAGES=["Inspection","Finding","Notice","Service","Follow-up","Decision","Prosecution file","Court"];
 const DEF_LIB=[
@@ -87,10 +87,10 @@ const WARDS={"Molo":["Molo","Elburgon","Mariashoni","Turi"],"Njoro":["Kihingo","
 let tmpPh=[];
 const GPSHELP="The location could not be captured. Turn on your phone's location, allow this page to use it, stand at the premises and try again.";
 const ROLES={cphp:["County Public Health Officer","legal","county"],prosecutor:["County Public Health Prosecutor","legal","county"],food:["County Food Quality Coordinator","sup","county"],lab:["County Food Laboratory","lab","county"],scpho:["Sub-county PHO","sup","sub"],ward:["Ward Officer","sup","sub"],pho:["PHO","pho","sub"]};
-let lib=store.get("lib",DEF_LIB),cases=CLOUD?[]:store.get("cases",null),tab="cases",sel=null,role="pho",who="pho",scope=SUBS[0];
+let lib=store.get("lib",DEF_LIB),cases=CLOUD?[]:store.get("cases",null),samples=CLOUD?[]:store.get("samples",[]),selS=null,SF={type:"",sub:"",res:"",from:"",to:""},snapS={},realSamples=null,survErr="",survFiles=[],survCache={},tab="cases",sel=null,role="pho",who="pho",scope=SUBS[0];
 if(!cases&&!CLOUD){cases=[{id:"C-001",premises:"Mama Neema Kiosk",sub:"Nakuru East",officer:"J. Otieno",stage:4,vk:"food",hr:false,insp:{date:"2026-11-10",gps:"-1.2676, 36.8108",photos:3,notes:"Food stored on floor, no handwashing station.",auth:true},notice:{type:"Improvement notice",days:7,reasons:"No handwashing facility; food stored on floor.",approved:true},svc:{date:"2026-11-12",how:"Hand delivery",who:"Neema W. (owner)",proof:true},fu:{},dec:null,pf:{},court:null,log:[["2026-11-10","J. Otieno","Case opened"]]},
 {id:"C-002",premises:"Riverside Eatery",sub:"Nakuru West",officer:"A. Kamau",stage:7,vk:"food",hr:false,insp:{date:"2026-09-01",gps:"-1.22, 36.89",photos:4,notes:"Rodent infestation.",auth:true},notice:{type:"Improvement notice",days:7,reasons:"Rodent infestation.",approved:true},svc:{date:"2026-09-03",how:"Hand delivery",who:"Manager",proof:false},fu:{result:"Not complied"},dec:"Escalate",pf:{},court:{date:"2026-10-20",outcome:"Dismissed",reason:"Defective service"},log:[["2026-09-01","A. Kamau","Case opened"]]}];store.set("cases",cases)}
-const save=()=>{if(demo)return;if(!CLOUD){store.set("cases",cases);store.set("lib",lib);return}cloudSync()};
+const save=()=>{if(demo)return;if(!CLOUD){store.set("cases",cases);store.set("samples",samples);store.set("lib",lib);return}cloudSync()};
 const setBanner=t=>{const e=$("#banner");if(!e)return;e.style.display=t?"":"none";e.textContent=t||""};
 const caseRow=c=>({sub:c.sub,ward:c.ward||null,premises:c.premises,stage:c.stage,updated_at:new Date().toISOString(),data:c});
 async function cloudSync(){
@@ -100,6 +100,11 @@ async function cloudSync(){
    if(snap[c.id]===undefined){const {error}=await sb.from("cases").insert({id:c.id,...caseRow(c)});if(error)throw error}
    else{const {data,error}=await sb.from("cases").update(caseRow(c)).eq("id",c.id).select("id");if(error)throw error;if(!data||!data.length)throw new Error("you are not allowed to change this case")}
    snap[c.id]=j}
+  for(const x of samples){const j=JSON.stringify(x);if(snapS[x.id]===j)continue;
+   const row={sub:x.sub,ward:x.ward||null,sample_type:x.type,status:x.result?"done":"pending",updated_at:new Date().toISOString(),data:x};
+   if(snapS[x.id]===undefined){const {error}=await sb.from("samples").insert({id:x.id,...row});if(error)throw error}
+   else{const {data,error}=await sb.from("samples").update(row).eq("id",x.id).select("id");if(error)throw error;if(!data||!data.length)throw new Error("you are not allowed to change this sample")}
+   snapS[x.id]=j}
   const lj=JSON.stringify(lib);
   if(libSnap&&lj!==libSnap&&(who==="cphp"||who==="prosecutor")){const {error}=await sb.from("settings").upsert({key:"lib",value:lib,updated_at:new Date().toISOString()});if(error)throw error;libSnap=lj}
  }while(again);setBanner("")}
@@ -108,12 +113,14 @@ async function cloudSync(){
 async function loadAll(){
  const r=await sb.from("cases").select("data").order("created_at",{ascending:true});if(r.error)throw r.error;
  cases=(r.data||[]).map(x=>x.data);snap={};cases.forEach(c=>snap[c.id]=JSON.stringify(c));
+ const r2=await sb.from("samples").select("data").order("created_at",{ascending:true});
+ if(r2.error){samples=[];snapS={};survErr=r2.error.message}else{survErr="";samples=(r2.data||[]).map(x=>x.data);snapS={};samples.forEach(x=>snapS[x.id]=JSON.stringify(x))}
  const s2=await sb.from("settings").select("value").eq("key","lib").maybeSingle();
  lib=(s2.data&&s2.data.value)||DEF_LIB;libSnap=JSON.stringify(lib)}
-async function refresh(){if(!CLOUD||demo||syncing||tab==="new"||!me)return;try{await loadAll();Object.keys(picCache).forEach(k=>{if(!picCache[k].length)delete picCache[k]});Object.keys(labCache).forEach(k=>{if(!labCache[k].length)delete labCache[k]});render()}catch(e){setBanner("Could not refresh: "+(e.message||e))}}
+async function refresh(){if(!CLOUD||demo||syncing||tab==="new"||!me)return;try{await loadAll();Object.keys(picCache).forEach(k=>{if(!picCache[k].length)delete picCache[k]});Object.keys(labCache).forEach(k=>{if(!labCache[k].length)delete labCache[k]});Object.keys(survCache).forEach(k=>{if(!survCache[k].length)delete survCache[k]});render()}catch(e){setBanner("Could not refresh: "+(e.message||e))}}
 function loginView(msg){return `<div class="card" style="max-width:420px;margin:30px auto"><h2>Sign in</h2><p class="mu">Use the email and password issued to you by the County Public Health Office.</p><label>Email</label><input id="li_e" type="email" autocomplete="username"><label>Password</label><input id="li_p" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"><button class="btn" style="margin-top:12px" onclick="doLogin()">Sign in</button><div id="li_m" class="mu" style="margin-top:8px">${esc(msg||"")}</div></div>`}
 async function doLogin(){const m=$("#li_m");m.textContent="Signing in…";const r=await sb.auth.signInWithPassword({email:$("#li_e").value.trim(),password:$("#li_p").value});if(r.error){m.textContent="Sign-in failed: "+r.error.message;return}await startSession()}
-async function doOut(){await sb.auth.signOut();me=null;demo=false;realCases=null;setBanner("");cases=[];snap={};picCache={};$("#me").style.display="none";$("#nav").innerHTML="";$("#app").innerHTML=loginView()}
+async function doOut(){await sb.auth.signOut();me=null;demo=false;realCases=null;samples=[];snapS={};selS=null;setBanner("");cases=[];snap={};picCache={};$("#me").style.display="none";$("#nav").innerHTML="";$("#app").innerHTML=loginView()}
 async function startSession(){
  const g=await sb.auth.getSession();const session=g.data&&g.data.session;
  if(!session){$("#nav").innerHTML="";$("#app").innerHTML=loginView();return}
@@ -123,7 +130,7 @@ async function startSession(){
  who=me.role;role=ROLES[who][1];scope=ROLES[who][2]==="county"?"All":me.sub_county;
  try{await loadAll()}catch(e){setBanner("Could not load records: "+(e.message||e))}
  const m=$("#me");m.style.display="";m.innerHTML=`<b>${esc(me.full_name)}</b><div class="mu">${esc(ROLES[who][0])}${me.sub_county?" · "+esc(me.sub_county):""}</div><button class="btn alt" onclick="refresh()">Refresh</button> <button class="btn alt" onclick="doOut()">Sign out</button>`;
- tab=who==="lab"?"lab":ROLES[who][2]==="county"?"ov":"cases";sel=null;sync();render()}
+ tab=who==="lab"?"surv":ROLES[who][2]==="county"?"ov":"cases";sel=null;sync();render()}
 function newId(){if(!CLOUD)return"C-"+String(cases.length+1).padStart(3,"0");return"C-"+today().replace(/-/g,"").slice(2)+"-"+Math.random().toString(36).slice(2,6).toUpperCase()}
 function picsFor(c){if(c.demo)return[];if(!CLOUD)return getPics(c.id);if(c.insp.pp&&c.insp.pp.length&&picCache[c.id]===undefined){picCache[c.id]=[];loadPics(c)}return picCache[c.id]||[]}
 async function loadPics(c){try{const r=await sb.storage.from("evidence").createSignedUrls(c.insp.pp,3600);if(r.error)throw r.error;picCache[c.id]=r.data.map((x,i)=>({d:x.signedUrl,t:(c.insp.pt||[])[i]||""}))}catch(e){picCache[c.id]=[]}if(sel===c.id&&tab==="cases")render()}
@@ -133,13 +140,14 @@ const audit=(c,t)=>{c.log.push([today(),ROLES[who][0]+(CLOUD&&me?" ("+me.full_na
 const ro=()=>role==="dir";
 function overdue(c){return c.stage===4&&c.svc?.date&&!c.fu?.result&&addDays(c.svc.date,c.notice.days)<today()}
 function render(){
- $("#nav").innerHTML=[...(!CLOUD||ROLES[who][2]==="county"?[["ov","County overview"],["lab","Lab queue"]]:[]),["cases","Cases"],["new","New inspection"],["lib","Legal library"],["rep","Reports"],["dash","Dashboard"],["aud","Audit trail"]].map(([k,n])=>`<button class="${tab===k?"on":""}" onclick="tab='${k}';sel=null;render();refresh()">${n}</button>`).join("");
+ $("#nav").innerHTML=[...(!CLOUD||ROLES[who][2]==="county"?[["ov","County overview"],["lab","Lab queue"]]:[]),["cases","Cases"],...(who==="lab"?[]:[["new","New inspection"]]),["surv","Surveillance"],["lib","Legal library"],["rep","Reports"],["dash","Dashboard"],["aud","Audit trail"]].map(([k,n])=>`<button class="${tab===k?"on":""}" onclick="tab='${k}';sel=null;selS=null;render();refresh()">${n}</button>`).join("");
  if(tab!=="new")tmpPh=[];
- const f={cases:sel?detail:list,new:newCase,lib:library,dash:dash,rep:reportsView,ov:ovView,lab:labView,aud:auditView}[tab];$("#app").innerHTML=f();if(tab==="new")drawPh();}
+ const f={cases:sel?detail:list,new:newCase,lib:library,dash:dash,rep:reportsView,ov:ovView,lab:labView,surv:survView,aud:auditView}[tab];$("#app").innerHTML=f();if(tab==="new")drawPh();}
 function list(){
- const q=vis().map(c=>`<div class="item" onclick="sel='${c.id}';render()"><div><b>${esc(c.premises)}</b><div class="mu">${c.id} · ${esc(c.sub)} · ${esc(L(c.vk).name)}</div></div><div>${overdue(c)?'<span class="tag r">Overdue</span> ':''}${c.hr?'<span class="tag a">High risk</span> ':''}<span class="tag">${c.court?c.court.outcome:STAGES[c.stage]}</span></div></div>`).join("");
+ const q=vis().map(c=>`<div class="item" onclick="sel='${c.id}';render()"><div><b>${esc(c.premises)}</b><div class="mu">${c.id} · ${esc(c.sub)} · ${c.vk?esc(L(c.vk).name):"Finding not yet confirmed"}</div></div><div>${c.src==="lab"?'<span class="tag">Lab sample</span> ':''}${overdue(c)?'<span class="tag r">Overdue</span> ':''}${c.hr?'<span class="tag a">High risk</span> ':''}<span class="tag">${c.court?c.court.outcome:STAGES[c.stage]}</span></div></div>`).join("");
  return `<div class="card list"><h2>Cases</h2>${q||'<p class="mu">No cases yet. Start one under New inspection.</p>'}</div>`}
 function newCase(){
+ if(who==="lab")return labNew();
  if(ROLES[who][2]!=="sub")return `<div class="card"><p>Inspections are opened by PHOs, ward officers and sub-county PHOs. County roles review, approve and prosecute.</p></div>`;
  return `<div class="card"><h2>New inspection</h2><div class="row"><div><label>Premises name</label><input id="n_p"></div><div><label>Sub-county</label><select id="n_s"><option>${scope}</option></select></div><div><label>Ward</label>${WARDS[scope]?`<select id="n_w"><option value="">Select ward</option>${WARDS[scope].map(w=>`<option>${w}</option>`).join("")}</select>`:'<input id="n_w">'}</div><div><label>Officer</label><input id="n_o" value="${esc(CLOUD&&me?me.full_name:"")}"></div></div>
  <div class="row"><div><label>Date</label><input id="n_d" type="date" value="${today()}"></div></div>
@@ -283,7 +291,7 @@ function csvOut(){const q=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"',H=[
 function lastAct(c){return(c.log||[]).reduce((m,l)=>l[0]>m?l[0]:m,c.insp.date||"")}
 function awaiting(c){return !!c.hr&&!c.legalOK&&!c.court&&c.stage>=1&&c.stage<=3}
 function isClosed(c){return !!c.court||!!(c.dec&&c.dec!=="Escalate")}
-function toggleDemo(){if(!demo){realCases=cases;realRM=RM;RM=addDays(today(),-20).slice(0,7);cases=demoCases();demo=true;sel=null;setBanner("SAMPLE DATA: these cases are made up for demonstration. Nothing here is saved and none of it is real.")}else{cases=realCases||[];realCases=null;RM=realRM||RM;demo=false;sel=null;setBanner(CLOUD?"":TESTMSG)}tab="ov";render()}
+function toggleDemo(){if(!demo){realSamples=samples;samples=demoSamples();realCases=cases;realRM=RM;RM=addDays(today(),-20).slice(0,7);cases=demoCases();demo=true;sel=null;setBanner("SAMPLE DATA: these cases are made up for demonstration. Nothing here is saved and none of it is real.")}else{samples=realSamples||[];realSamples=null;cases=realCases||[];realCases=null;RM=realRM||RM;demo=false;sel=null;setBanner(CLOUD?"":TESTMSG)}tab="ov";render()}
 function demoCases(){const D=n=>addDays(today(),-n);
  const mk=(id,prem,sub,ward,stage,vk,ago,x)=>({id,premises:prem,sub,ward,officer:"Sample Officer",stage,vk,hr:vk==="clos",demo:true,sit:vk==="clos"?["premises"]:vk==="licn"?["nolic"]:["unfit"],insp:{date:D(ago),photos:2,notes:"Sample case: not a real inspection.",auth:true},notice:stage>=3?{type:vk==="clos"?"Closure notice":"Improvement notice",days:7,reasons:"Sample reasons for the notice.",approved:true}:null,svc:stage>=4?{date:D(Math.max(ago-3,0)),how:"Hand delivery",who:"Owner",proof:true}:null,fu:{},dec:null,pf:{},court:null,log:[[D(ago),"Sample","Case opened"],[D(Math.max(ago-4,0)),"Sample","Updated"]],...x});
  return[
@@ -303,26 +311,109 @@ function demoCases(){const D=n=>addDays(today(),-n);
  mk("S-14","Bahati Hotel","Bahati","Bahati",3,"licn",18,{}),
  mk("S-15","Subukia Kiosk","Subukia","Subukia",7,"food",60,{dec:"Escalate",court:{date:D(15),outcome:"Convicted",reason:""}}),
  mk("S-16","Sirikwa Butchery","Kuresoi North","Sirikwa",2,"clos",9,{})]}
+function labNew(){
+ return `<div class="card"><h2>New sample (taken by the laboratory)</h2><p class="mu">Record a sample you took yourself. The sub-county PHO sees the case and continues the enforcement steps once you record the result.</p>
+ <div class="row"><div><label>Premises or source name</label><input id="n_p"></div><div><label>Sub-county</label><select id="n_s" onchange="labWards(this.value)"><option value="">Select…</option>${SUBS.map(x=>`<option>${x}</option>`).join("")}</select></div><div><label>Ward</label><select id="n_w"><option value="">Select sub-county first</option></select></div><div><label>Officer who took the sample</label><input id="n_o" value="${esc(CLOUD&&me?me.full_name:"")}"></div></div>
+ <div class="row"><div><label>Date sampled</label><input id="n_d" type="date" value="${today()}"></div><div><label>Sample reference or seal number</label><input id="n_sr"></div></div>
+ <label>Photos (optional)</label><input id="n_f" type="file" accept="image/*" multiple onchange="addPh(this)"><div id="n_th" class="mu"></div>
+ <label>What was sampled, and why</label><textarea id="n_n"></textarea>
+ <div class="chk"><label><input type="checkbox" id="n_a"> I am an authorised officer for this sampling</label></div>
+ <button class="btn" id="sv" onclick="mkLab()">Save sample record</button><div id="err"></div></div>`}
+function labWards(sub){const w=$("#n_w");w.innerHTML=sub&&WARDS[sub]?'<option value="">Select ward</option>'+WARDS[sub].map(x=>`<option>${x}</option>`).join(""):'<option value="">Select sub-county first</option>'}
+async function mkLab(){
+ const v=i=>$("#"+i).value.trim(),m=[];
+ if(!v("n_p"))m.push("Enter the premises or source name");if(!v("n_s"))m.push("Select the sub-county");if(!v("n_w"))m.push("Select the ward");if(!v("n_o"))m.push("Enter the officer");if(!v("n_sr"))m.push("Enter the sample reference or seal number");if(v("n_n").length<10)m.push("Describe what was sampled and why");if(!$("#n_a").checked)m.push("Confirm authorisation");
+ if(m.length){$("#err").innerHTML=gate(m);return}
+ const c={id:newId(),premises:v("n_p"),sub:v("n_s"),ward:v("n_w"),officer:v("n_o"),stage:1,vk:null,hr:false,src:"lab",insp:{date:v("n_d"),photos:tmpPh.length,pt:tmpPh.map(p=>p.t),notes:v("n_n"),auth:true},sample:{sent:true,ref:v("n_sr"),at:v("n_d")},notice:null,svc:null,fu:{},dec:null,pf:{},court:null,log:[]};
+ if(CLOUD){const bt=$("#sv");if(bt)bt.disabled=true;$("#err").innerHTML='<p class="mu">Saving the record…</p>';
+  try{c.insp.folder=crypto.randomUUID();c.insp.pp=[];for(let i=0;i<tmpPh.length;i++){const b=await (await fetch(tmpPh[i].d)).blob();const path=c.insp.folder+"/"+(i+1)+".jpg";const r=await sb.storage.from("evidence").upload(path,b,{contentType:"image/jpeg"});if(r.error)throw r.error;c.insp.pp.push(path)}}
+  catch(e){if(bt)bt.disabled=false;$("#err").innerHTML=gate(["Photos could not be uploaded: "+(e.message||e)+". Check your connection and save again."]);return}}
+ else if(tmpPh.length&&!putPics(c.id,tmpPh)){$("#err").innerHTML=gate(["Photos could not be saved on this device."]);return}
+ cases.push(c);tmpPh=[];audit(c,"Sample record opened by the laboratory");tab="cases";sel=c.id;render()}
+const STYPES=["Milk","Water","Flour","Vegetables","Fruit","Meat","Cooking oil","Juice or drinks","Other"],PURP=["Routine surveillance","Market survey","Complaint","Outbreak investigation","Other"],SRES=["Satisfactory","Unsatisfactory","Not conclusive"];
+const survTag=r=>r?`<span class="tag ${r==="Satisfactory"?"g":r==="Unsatisfactory"?"r":"a"}">${esc(r)}</span>`:'<span class="tag a">Awaiting result</span>';
+const newSid=()=>"S-"+today().replace(/-/g,"").slice(2)+"-"+Math.random().toString(36).slice(2,6).toUpperCase();
+function survMonth(){const m=samples.filter(x=>(x.date||"").startsWith(RM));return m.length+" ("+m.filter(x=>x.result==="Unsatisfactory").length+" unsatisfactory)"}
+function survRows(){return samples.filter(x=>(scope==="All"||x.sub===scope)&&(!SF.type||x.type===SF.type)&&(!SF.sub||x.sub===SF.sub)&&(!SF.res||(SF.res==="Awaiting result"?!x.result:x.result===SF.res))&&(!SF.from||x.date>=SF.from)&&(!SF.to||x.date<=SF.to))}
+function survLinks(x){if(!CLOUD||x.demo||!(x.res&&x.res.files&&x.res.files.some(f=>f.path)))return[];if(survCache[x.id]===undefined){survCache[x.id]=[];loadSurv(x)}return survCache[x.id]}
+async function loadSurv(x){try{const ps=x.res.files.filter(f=>f.path);const r=await sb.storage.from("evidence").createSignedUrls(ps.map(f=>f.path),3600);if(r.error)throw r.error;survCache[x.id]=r.data.map((y,i)=>({name:ps[i].name,url:y.signedUrl}))}catch(e){survCache[x.id]=[]}if(selS===x.id&&tab==="surv")render()}
+function survView(){
+ if(selS==="new")return survNew();
+ if(selS)return survDetail(samples.find(x=>x.id===selS));
+ if(survErr)return `<div class="card"><h2>Surveillance register</h2><div class="gate">The surveillance register is not set up in the database yet. Ask the system administrator to run the surveillance setup. (${esc(survErr)})</div></div>`;
+ const rows=survRows(),n=f=>rows.filter(f).length,done=n(x=>x.result),bad=n(x=>x.result==="Unsatisfactory");
+ const dd=(k,label,opts)=>`<div><label>${label}</label><select onchange="SF.${k}=this.value;render()"><option value="">All</option>${opts.map(o=>`<option ${SF[k]===o?"selected":""}>${esc(o)}</option>`).join("")}</select></div>`;
+ const card=(a,b)=>`<div class="card"><div class="stat">${a}</div><div class="mu">${b}</div></div>`;
+ return `<div class="card"><h2>Surveillance register</h2><p class="mu">Samples taken for monitoring, such as milk, water, flour and vegetables, whether or not an enforcement case exists. ${role==="lab"?"":"Read only: the County Food Laboratory records samples and results."}</p>
+ <div class="row">${dd("type","Sample type",STYPES)}${dd("sub","Sub-county",SUBS)}${dd("res","Result",["Awaiting result",...SRES])}<div><label>Taken from</label><input type="date" value="${SF.from}" onchange="SF.from=this.value;render()"></div><div><label>Taken to</label><input type="date" value="${SF.to}" onchange="SF.to=this.value;render()"></div></div>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${role==="lab"?'<button class="btn" onclick="selS=\'new\';render()">New surveillance sample</button>':""}<button class="btn alt" onclick="csvSurv()">Download list (CSV for Excel)</button><button class="btn alt" onclick="window.print()">Print</button><button class="btn alt" onclick="SF={type:\'\',sub:\'\',res:\'\',from:\'\',to:\'\'};render()">Clear filters</button></div></div>
+ <div class="row">${card(rows.length,"Samples shown")}${card(rows.length-done,"Awaiting result")}${card(n(x=>x.result==="Satisfactory"),"Satisfactory")}${card(bad,"Unsatisfactory")}${card(done?Math.round(bad/done*100)+"%":"—","Unsatisfactory of those tested")}</div>
+ <div class="card" style="overflow-x:auto"><table><tr><th>Reference</th><th>Taken</th><th>Type</th><th>Source</th><th>Sub-county and ward</th><th>Purpose</th><th>Tested at</th><th>Result</th></tr>${rows.map(x=>`<tr style="cursor:pointer" onclick="selS='${x.id}';render()"><td>${esc(x.ref)}</td><td>${esc(x.date)}</td><td>${esc(x.type)}</td><td>${esc(x.source)}</td><td>${esc(x.sub)} · ${esc(x.ward||"")}</td><td>${esc(x.purpose)}</td><td>${esc(x.res?x.res.tested:"")}</td><td>${survTag(x.result)}${x.referred?' <span class="tag">Referred</span>':""}</td></tr>`).join("")||'<tr><td colspan="8" class="mu">No samples match these filters.</td></tr>'}</table></div>`}
+function survWards(sub){const w=$("#sv_w");w.innerHTML=sub&&WARDS[sub]?'<option value="">Select ward</option>'+WARDS[sub].map(x=>`<option>${x}</option>`).join(""):'<option value="">Select sub-county first</option>'}
+function survNew(){
+ return `<div class="card"><button class="btn alt" onclick="selS=null;render()">Back to the register</button><h2 style="margin-top:10px">New surveillance sample</h2>
+ <div class="row"><div><label>Sample type</label><select id="sv_t" onchange="$('#sv_o').style.display=this.value==='Other'?'':'none'">${STYPES.map(x=>`<option>${x}</option>`).join("")}</select><input id="sv_o" placeholder="Describe the sample" style="display:none;margin-top:4px"></div><div><label>Source (shop, vendor, borehole, brand)</label><input id="sv_s"></div><div><label>Sub-county</label><select id="sv_u" onchange="survWards(this.value)"><option value="">Select…</option>${SUBS.map(x=>`<option>${x}</option>`).join("")}</select></div><div><label>Ward</label><select id="sv_w"><option value="">Select sub-county first</option></select></div></div>
+ <div class="row"><div><label>Date taken</label><input id="sv_d" type="date" value="${today()}"></div><div><label>Sample reference or seal number</label><input id="sv_r"></div><div><label>Purpose</label><select id="sv_p">${PURP.map(x=>`<option>${x}</option>`).join("")}</select></div><div><label>Taken by</label><input id="sv_b" value="${esc(CLOUD&&me?me.full_name:"")}"></div></div>
+ <label>Tests requested (for example E. coli, aflatoxin, fat content)</label><input id="sv_q"><label>Notes</label><textarea id="sv_n"></textarea>
+ <button class="btn" onclick="saveSurv()">Save sample</button><div id="sv_e"></div></div>`}
+function saveSurv(){
+ const v=i=>$("#"+i).value.trim(),m=[];let type=v("sv_t");if(type==="Other"){if(!v("sv_o"))m.push("Describe the sample type");type=v("sv_o")||"Other"}
+ if(!v("sv_s"))m.push("Enter the source");if(!v("sv_u"))m.push("Select the sub-county");if(!v("sv_w"))m.push("Select the ward");if(!v("sv_r"))m.push("Enter the sample reference or seal number");if(!v("sv_b"))m.push("Enter who took the sample");
+ if(v("sv_r")&&samples.some(x=>x.ref===v("sv_r")))m.push("That reference is already in the register");
+ if(m.length){$("#sv_e").innerHTML=gate(m);return}
+ const x={id:newSid(),type,source:v("sv_s"),sub:v("sv_u"),ward:v("sv_w"),date:v("sv_d"),ref:v("sv_r"),purpose:v("sv_p"),by:v("sv_b"),tests:v("sv_q"),notes:v("sv_n"),result:null,res:null,folder:CLOUD?crypto.randomUUID():"",log:[]};
+ x.log.push([today(),ROLES[who][0]+(CLOUD&&me?" ("+me.full_name+")":""),"Sample registered"]);
+ samples.push(x);save();selS=x.id;render()}
+function survDetail(x){
+ if(!x)return '<div class="card"><button class="btn alt" onclick="selS=null;render()">Back to the register</button><p>Sample not found.</p></div>';
+ let h=`<div class="card"><button class="btn alt" onclick="selS=null;render()">Back to the register</button> <button class="btn alt" onclick="window.print()">Print</button><h2 style="margin-top:10px">${esc(x.type)} sample ${esc(x.ref)} ${survTag(x.result)}</h2><p class="mu">${esc(x.source)} · ${esc(x.sub)} · ${esc(x.ward||"")} ward · taken ${esc(x.date)} by ${esc(x.by)} · ${esc(x.purpose)}</p>${x.tests?"<p><b>Tests requested:</b> "+esc(x.tests)+"</p>":""}${x.notes?"<p>"+esc(x.notes)+"</p>":""}`;
+ if(x.res){const links=survLinks(x),r=x.res;h+=`<div class="gate" style="border-color:var(--ac)"><b>Result: ${esc(r.result)}</b><br>Tested at ${esc(r.tested)} · received ${esc(r.received)} · analyst ${esc(r.analyst)} · certificate no. ${esc(r.cert||"not given")}<br>${esc(r.findings||"")}<div>${(r.files||[]).length?"Result documents: "+(links.length?links.map(y=>`<a href="${y.url}" target="_blank" rel="noopener">${esc(y.name)}</a>`).join(", "):(CLOUD&&!x.demo?"loading… (press Refresh if it does not appear)":r.files.map(f=>esc(f.name)).join(", "))):""}</div><div class="mu">Recorded ${esc(r.at)} by ${esc(r.by)}. This record is locked.</div></div>`;
+  if(x.referred)h+=`<p>Referred for enforcement as case <a href="#" onclick="tab='cases';sel='${x.referred}';selS=null;render();return false">${esc(x.referred)}</a>.</p>`;
+  else if(role==="lab"&&x.result==="Unsatisfactory")h+='<p>This result may need enforcement action. Referring opens a case that the sub-county PHO sees and continues.</p><button class="btn" onclick="referSurv()">Refer to the sub-county PHO as a case</button>'}
+ else if(role==="lab")h+=`<h3>Record the result</h3><div class="row"><div><label>Date received</label><input id="sr_r" type="date" value="${today()}"></div><div><label>Tested at (laboratory)</label><input id="sr_t" value="County Food Laboratory"></div><div><label>Result</label><select id="sr_res"><option value="">Select…</option>${SRES.map(o=>`<option>${o}</option>`).join("")}</select></div><div><label>Analyst</label><input id="sr_a" value="${esc(CLOUD&&me?me.full_name:"")}"></div><div><label>Certificate number</label><input id="sr_c"></div></div><label>Findings (values found, limits, comments)</label><textarea id="sr_n"></textarea><label>Result documents (PDF or Word, or a photo). Up to 5 files, 10 MB each.</label><input type="file" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onchange="survFiles=[...this.files].slice(0,5)"><div id="sr_e"></div><button class="btn" id="sr_b" onclick="saveSurvRes()">Record result (locks the record)</button>`;
+ else h+='<p class="mu">Waiting for the County Food Laboratory to record the result.</p>';
+ return h+`</div><div class="card"><h3>History</h3>${x.log.map(l=>`<div class="mu">${esc(l[0])} · ${esc(l[1])} · ${esc(l[2])}</div>`).join("")}</div>`}
+async function saveSurvRes(){
+ const x=samples.find(y=>y.id===selS),v=i=>$("#"+i).value.trim(),m=[];
+ if(!v("sr_res"))m.push("Select the result");if(!v("sr_a"))m.push("Enter the analyst");if(!v("sr_r"))m.push("Enter the date received");if(!v("sr_t"))m.push("Enter the laboratory");
+ if(m.length){$("#sr_e").innerHTML=gate(m);return}
+ const rec={received:v("sr_r"),tested:v("sr_t"),result:v("sr_res"),findings:v("sr_n"),analyst:v("sr_a"),cert:v("sr_c"),files:[],by:(CLOUD&&me?me.full_name:ROLES[who][0]),at:today()};
+ if(survFiles.length){
+  if(CLOUD){const b=$("#sr_b");b.disabled=true;
+   try{x.folder=x.folder||crypto.randomUUID();for(const f of survFiles){if(f.size>10*1024*1024)throw new Error(f.name+" is larger than 10 MB");const safe=f.name.replace(/[^A-Za-z0-9._-]/g,"_");const path="surv/"+x.folder+"/"+Date.now()+"-"+rec.files.length+"-"+safe;const ext=(f.name.split(".").pop()||"").toLowerCase();const ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";const r=await sb.storage.from("evidence").upload(path,f,{contentType:ct});if(r.error)throw r.error;rec.files.push({path,name:f.name})}}
+   catch(e){b.disabled=false;$("#sr_e").innerHTML=gate(["A document could not be uploaded: "+(e.message||e)+". Check your connection and try again."]);return}}
+  else survFiles.forEach(f=>rec.files.push({name:f.name}))}
+ x.res=rec;x.result=rec.result;survFiles=[];x.log.push([today(),ROLES[who][0]+(CLOUD&&me?" ("+me.full_name+")":""),"Result recorded: "+rec.result]);save();render()}
+function referSurv(){
+ const x=samples.find(y=>y.id===selS),m={"Satisfactory":"Fit for consumption","Unsatisfactory":"Unfit for consumption","Not conclusive":"Not conclusive"},r=x.res;
+ const c={id:newId(),premises:x.source,sub:x.sub,ward:x.ward,officer:x.by,stage:1,vk:null,hr:false,src:"lab",insp:{date:x.date,photos:0,pt:[],pp:[],notes:"Surveillance sample ("+x.type+"), reference "+x.ref+". Laboratory finding: "+(r.findings||r.result),auth:true},sample:{sent:true,ref:x.ref,at:x.date},lab:{received:r.received,result:m[r.result],analyst:r.analyst,tested:r.tested,cert:r.cert,notes:r.findings,files:r.files,by:r.by,at:r.at},notice:null,svc:null,fu:{},dec:null,pf:{},court:null,log:[]};
+ cases.push(c);audit(c,"Opened from surveillance sample "+x.ref);x.referred=c.id;x.log.push([today(),ROLES[who][0],"Referred as case "+c.id]);save();tab="cases";sel=c.id;selS=null;render()}
+function csvSurv(){const q=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"',H=["Reference","Date taken","Type","Source","Sub-county","Ward","Purpose","Taken by","Tests requested","Date received","Tested at","Result","Findings","Analyst","Certificate no","Referred as case"];
+ const R=survRows().map(x=>[x.ref,x.date,x.type,x.source,x.sub,x.ward,x.purpose,x.by,x.tests,x.res?x.res.received:"",x.res?x.res.tested:"",x.result||"Awaiting result",x.res?x.res.findings:"",x.res?x.res.analyst:"",x.res?x.res.cert:"",x.referred||""]);
+ const t="﻿"+[H,...R].map(r=>r.map(q).join(",")).join("\r\n");const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type:"text/csv;charset=utf-8"}));a.download="Surveillance samples "+today()+".csv";document.body.appendChild(a);a.click();a.remove()}
+function demoSamples(){const D=n=>addDays(today(),-n);
+ const mk=(id,type,src,sub,ward,ago,res,x)=>({id,type,source:src,sub,ward,date:D(ago),ref:"DEMO-"+id.slice(-2),purpose:"Routine surveillance",by:"Sample Officer",tests:"Standard panel",notes:"",result:res,res:res?{received:D(ago-1),tested:"County Food Laboratory",result:res,findings:"Sample result for demonstration.",analyst:"Sample Analyst",cert:"DEMO/"+id.slice(-2),files:[],by:"Sample Analyst",at:D(Math.max(ago-3,0))}:null,demo:true,log:[[D(ago),"Sample","Sample registered"]],...x});
+ return[mk("D-01","Milk","Roadside vendor","Gilgil","Gilgil",12,"Unsatisfactory",{}),mk("D-02","Milk","Dairy cooperative","Molo","Elburgon",9,"Satisfactory",{}),mk("D-03","Water","Borehole at market","Naivasha","Mai Mahiu",15,"Unsatisfactory",{purpose:"Complaint"}),mk("D-04","Water","Kiosk water vendor","Nakuru East","Biashara",6,"Satisfactory",{}),mk("D-05","Flour","Wholesale shop","Nakuru West","Rhoda",20,"Satisfactory",{purpose:"Market survey"}),mk("D-06","Flour","Posho mill","Rongai","Solai",4,null,{}),mk("D-07","Vegetables","Open-air market","Njoro","Lare",11,"Not conclusive",{}),mk("D-08","Vegetables","Roadside stall","Bahati","Bahati",3,null,{}),mk("D-09","Cooking oil","Retail shop","Subukia","Subukia",24,"Satisfactory",{purpose:"Market survey"}),mk("D-10","Meat","Butchery","Kuresoi North","Sirikwa",7,"Unsatisfactory",{purpose:"Complaint"})]}
 function labLinks(c){if(!CLOUD||!(c.lab&&c.lab.files&&c.lab.files.some(f=>f.path)))return[];if(labCache[c.id]===undefined){labCache[c.id]=[];loadLab(c)}return labCache[c.id]}
 async function loadLab(c){try{const ps=c.lab.files.filter(f=>f.path);const r=await sb.storage.from("evidence").createSignedUrls(ps.map(f=>f.path),3600);if(r.error)throw r.error;labCache[c.id]=r.data.map((x,i)=>({name:ps[i].name,url:x.signedUrl}))}catch(e){labCache[c.id]=[]}if(sel===c.id&&tab==="cases")render()}
 function labBlock(c){
  if(!c.sample||!c.sample.sent)return"";const l=c.lab;
- let h=`<h3>Laboratory analysis</h3><p class="mu">Sample reference: ${esc(c.sample.ref||"not recorded")} · sent ${esc(c.sample.at||"")}</p>`;
- if(l){const links=labLinks(c);h+=`<div class="gate" style="border-color:var(--ac)"><b>Result: ${esc(l.result)}</b><br>Analyst ${esc(l.analyst)} · received ${esc(l.received)} · certificate no. ${esc(l.cert||"not given")}<br>${esc(l.notes||"")}<div>${(l.files||[]).map(f=>esc(f.name)).join(", ")?"Certificate: "+(links.length?links.map(x=>`<a href="${x.url}" target="_blank" rel="noopener">${esc(x.name)}</a>`).join(", "):(CLOUD&&!c.demo?"loading… (press Refresh if it does not appear)":(l.files||[]).map(f=>esc(f.name)).join(", "))):""}</div><div class="mu">Recorded ${esc(l.at)} by ${esc(l.by)}. This record is locked.</div></div>`}
- else if(role==="lab")h+=`<div class="row"><div><label>Date received</label><input id="lb_r" type="date" value="${today()}"></div><div><label>Result</label><select id="lb_res"><option value="">Select…</option><option>Fit for consumption</option><option>Unfit for consumption</option><option>Not conclusive</option></select></div><div><label>Analyst</label><input id="lb_an" value="${esc(CLOUD&&me?me.full_name:"")}"></div><div><label>Certificate number</label><input id="lb_c"></div></div><label>Notes</label><textarea id="lb_n"></textarea><label>Certificate (photo or PDF)</label><input id="lb_f" type="file" accept="image/*,application/pdf" onchange="labFile=this.files[0]||null"><div id="lb_e"></div><button class="btn" id="lb_b" onclick="saveLab()">Record result (locks the record)</button>`;
+ let h=`<h3>Laboratory analysis</h3><p class="mu">${c.src==="lab"?"Sample taken by the County Food Laboratory. ":""}Sample reference: ${esc(c.sample.ref||"not recorded")} · sent ${esc(c.sample.at||"")}</p>`;
+ if(l){const links=labLinks(c);h+=`<div class="gate" style="border-color:var(--ac)"><b>Result: ${esc(l.result)}</b><br>Tested at ${esc(l.tested||"County Food Laboratory")} · analyst ${esc(l.analyst)} · received ${esc(l.received)} · certificate no. ${esc(l.cert||"not given")}<br>${esc(l.notes||"")}<div>${(l.files||[]).map(f=>esc(f.name)).join(", ")?"Result documents: "+(links.length?links.map(x=>`<a href="${x.url}" target="_blank" rel="noopener">${esc(x.name)}</a>`).join(", "):(CLOUD&&!c.demo?"loading… (press Refresh if it does not appear)":(l.files||[]).map(f=>esc(f.name)).join(", "))):""}</div><div class="mu">Recorded ${esc(l.at)} by ${esc(l.by)}. This record is locked.</div></div>`}
+ else if(role==="lab")h+=`<div class="row"><div><label>Date received</label><input id="lb_r" type="date" value="${today()}"></div><div><label>Result</label><select id="lb_res"><option value="">Select…</option><option>Fit for consumption</option><option>Unfit for consumption</option><option>Not conclusive</option></select></div><div><label>Analyst</label><input id="lb_an" value="${esc(CLOUD&&me?me.full_name:"")}"></div><div><label>Certificate number</label><input id="lb_c"></div><div><label>Tested at (laboratory)</label><input id="lb_t" value="County Food Laboratory"></div></div><label>Notes</label><textarea id="lb_n"></textarea><label>Result documents (PDF or Word, or a photo). Up to 5 files, 10 MB each.</label><input id="lb_f" type="file" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onchange="labFiles=[...this.files].slice(0,5)"><div id="lb_e"></div><button class="btn" id="lb_b" onclick="saveLab()">Record result (locks the record)</button>`;
  else h+='<p class="mu">Waiting for the County Food Laboratory to record the result.</p>';
  return h}
 async function saveLab(){
  const c=cases.find(x=>x.id===sel),v=i=>$("#"+i).value.trim(),m=[];
  if(!v("lb_res"))m.push("Select the result");if(!v("lb_an"))m.push("Enter the analyst");if(!v("lb_r"))m.push("Enter the date received");
  if(m.length){$("#lb_e").innerHTML=gate(m);return}
- const rec={received:v("lb_r"),result:v("lb_res"),analyst:v("lb_an"),cert:v("lb_c"),notes:v("lb_n"),files:[],by:(CLOUD&&me?me.full_name:ROLES[who][0]),at:today()};
- if(labFile){
+ const rec={received:v("lb_r"),result:v("lb_res"),analyst:v("lb_an"),cert:v("lb_c"),tested:v("lb_t")||"County Food Laboratory",notes:v("lb_n"),files:[],by:(CLOUD&&me?me.full_name:ROLES[who][0]),at:today()};
+ if(labFiles.length){
   if(CLOUD){const b=$("#lb_b");b.disabled=true;
-   try{const safe=labFile.name.replace(/[^A-Za-z0-9._-]/g,"_");const path=(c.insp.folder||c.id)+"/lab-"+Date.now()+"-"+safe;const r=await sb.storage.from("evidence").upload(path,labFile,{contentType:labFile.type||"application/octet-stream"});if(r.error)throw r.error;rec.files.push({path,name:labFile.name})}
-   catch(e){b.disabled=false;$("#lb_e").innerHTML=gate(["The certificate could not be uploaded: "+(e.message||e)+". Check your connection and try again."]);return}}
-  else rec.files.push({name:labFile.name})}
- c.lab=rec;labFile=null;audit(c,"Laboratory result recorded: "+rec.result);render()}
+   try{for(const f of labFiles){if(f.size>10*1024*1024)throw new Error(f.name+" is larger than 10 MB");const safe=f.name.replace(/[^A-Za-z0-9._-]/g,"_");const path=(c.insp.folder||c.id)+"/lab-"+Date.now()+"-"+rec.files.length+"-"+safe;const ext=(f.name.split(".").pop()||"").toLowerCase();const ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";const r=await sb.storage.from("evidence").upload(path,f,{contentType:ct});if(r.error)throw r.error;rec.files.push({path,name:f.name})}}
+   catch(e){b.disabled=false;$("#lb_e").innerHTML=gate(["A document could not be uploaded: "+(e.message||e)+". Check your connection and try again."]);return}}
+  else labFiles.forEach(f=>rec.files.push({name:f.name}))}
+ c.lab=rec;labFiles=[];audit(c,"Laboratory result recorded: "+rec.result);render()}
 function labView(){
  const q=cases.filter(c=>c.sample&&c.sample.sent),pend=q.filter(c=>!c.lab),done=q.filter(c=>c.lab);
  const row=c=>`<div class="item" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--ln)" onclick="tab='cases';sel='${c.id}';render()"><b>${esc(c.premises)}</b> <span class="mu">${esc(c.sub)}${c.ward?" · "+esc(c.ward):""} · sample ${esc(c.sample.ref||"no reference")} · sent ${esc(c.sample.at||"")}</span> ${c.lab?'<span class="tag '+(c.lab.result.startsWith("Unfit")?"r":"g")+'">'+esc(c.lab.result)+"</span>":'<span class="tag a">Awaiting result</span>'}</div>`;
@@ -336,7 +427,7 @@ function ovView(){
  const lostR={};all.filter(c=>c.court&&["Dismissed","Withdrawn"].includes(c.court.outcome)).forEach(c=>{const k=c.court.reason||"No reason recorded";lostR[k]=(lostR[k]||0)+1});
  return `<div class="card"><h2>County overview: ${esc(RM)}</h2><p class="mu">Public health enforcement across all 11 sub-counties. ${demo?"<b>Showing sample data.</b>":""}</p>
  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end"><div><label>Month</label><input type="month" value="${esc(RM)}" onchange="RM=this.value||RM;render()"></div><button class="btn" onclick="window.print()">Print monthly report</button><button class="btn alt" onclick="toggleDemo()">${demo?"Back to real data":"Show sample data"}</button></div></div>
- <div class="row">${card(T("opened"),"Inspections opened this month")}${card(T("open"),"Cases open now")}${card(T("od"),"Overdue re-inspections")}${card(T("aw"),"Waiting for county sign-off")}${card(T("conv")+" of "+(T("conv")+T("lost")),"Court cases won of those decided")}${card(P(all,c=>c.sample&&c.sample.sent&&!c.lab),"Samples awaiting lab results")}</div>
+ <div class="row">${card(T("opened"),"Inspections opened this month")}${card(T("open"),"Cases open now")}${card(T("od"),"Overdue re-inspections")}${card(T("aw"),"Waiting for county sign-off")}${card(T("conv")+" of "+(T("conv")+T("lost")),"Court cases won of those decided")}${card(P(all,c=>c.sample&&c.sample.sent&&!c.lab),"Samples awaiting lab results")}${card(survMonth(),"Surveillance samples this month")}</div>
  <div class="card" style="overflow-x:auto"><h3>By sub-county</h3><table><tr><th>Sub-county</th><th>Opened this month</th><th>Open now</th><th>Overdue</th><th>Waiting for sign-off</th><th>Convicted</th><th>Lost or withdrawn</th><th>Last activity</th></tr>${rows.map(r=>`<tr><td>${esc(r.sub)}</td><td>${r.opened}</td><td>${r.open}</td><td>${r.od?'<span class="tag r">'+r.od+"</span>":0}</td><td>${r.aw?'<span class="tag a">'+r.aw+"</span>":0}</td><td>${r.conv}</td><td>${r.lost}</td><td>${r.last?esc(r.last):'<span class="mu">No activity</span>'}</td></tr>`).join("")}<tr style="font-weight:600"><td>County total</td><td>${T("opened")}</td><td>${T("open")}</td><td>${T("od")}</td><td>${T("aw")}</td><td>${T("conv")}</td><td>${T("lost")}</td><td></td></tr></table></div>
  <div class="card"><h3>Needs attention</h3>${attn.length?attn.map(c=>`<div class="item" style="cursor:pointer;padding:8px 0;border-bottom:1px solid var(--ln)" onclick="tab='cases';sel='${c.id}';render()"><b>${esc(c.premises)}</b> <span class="mu">${esc(c.sub)}${c.ward?" · "+esc(c.ward):""}</span> ${overdue(c)?'<span class="tag r">Overdue: re-inspect</span>':""} ${awaiting(c)?'<span class="tag a">Waiting for county sign-off</span>':""}</div>`).join(""):'<p class="mu">Nothing is overdue or waiting for sign-off.</p>'}</div>
  <div class="card"><h3>Why cases were lost or withdrawn</h3>${Object.keys(lostR).length?`<table>${Object.entries(lostR).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join("")}</table>`:'<p class="mu">No lost cases.</p>'}</div>`}
