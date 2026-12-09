@@ -26,7 +26,7 @@ textarea{min-height:70px}
 .tag.r{color:var(--er);border-color:var(--er)}.tag.g{color:var(--ok);border-color:var(--ok)}.tag.a{color:var(--wa);border-color:var(--wa)}
 .steps{display:flex;gap:2px;margin:6px 0 16px;overflow-x:auto}
 .steps div{flex:1 0 82px;padding:6px 4px;font-size:12px;text-align:center;border-top:4px solid var(--ln);color:var(--mu)}
-.steps .done{border-color:var(--ok);color:var(--ink)}.steps .cur{border-color:var(--wa);color:var(--ink);font-weight:600}
+.steps .skip{border-color:var(--ln);color:var(--mu);text-decoration:line-through;opacity:.55}.steps .done{border-color:var(--ok);color:var(--ink)}.steps .cur{border-color:var(--wa);color:var(--ink);font-weight:600}
 .gate{border-left:4px solid var(--wa);background:color-mix(in srgb,var(--wa) 10%,var(--sf));padding:10px 12px;margin:12px 0;border-radius:0 4px 4px 0}
 .gate ul{margin:4px 0 0 18px;padding:0}
 .list .item{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px;border-bottom:1px solid var(--ln);cursor:pointer}
@@ -77,7 +77,7 @@ const OLD_LIB=[
 {k:"licn",name:"Trading without health certificate or licence",act:"County Public Health by-laws and Public Health Act (Cap. 242)",sec:"Verify exact sections",days:7,prior:false,high:false,text:"The business operates without a valid public health licence or certificate."},
 {k:"tob",name:"Tobacco control breach",act:"Tobacco Control Act, 2007",sec:"Verify exact sections",days:7,prior:false,high:false,text:"The premises breach the smoking, display or sale restrictions in the Act."},
 {k:"clos",name:"Closure of premises",act:"Public Health Act (Cap. 242) and county by-laws",sec:"Verify exact sections",days:3,prior:true,high:true,text:"The premises pose a serious risk to public health and are ordered closed until compliant."}];
-const PRE=["Inspection report with date and photos","Notice copy with legal citation","Proof of service","Re-inspection report showing non-compliance","Witness statements taken","Samples with chain-of-custody log (if any)","Officer authorisation and licence on file","Offender given a fair chance to respond","Written consent or delegation from the ODPP to prosecute is on file"];
+const PRE=["Inspection report with date and photos","Notice copy with legal citation","Proof of service","Re-inspection report showing non-compliance","Witness statements taken","Samples with chain-of-custody log (if any)","Officer authorisation and licence on file","Offender given a fair chance to respond","Authority to prosecute confirmed (officer's practising licence valid; ODPP position on county prosecutions checked)"];
 const $=s=>document.querySelector(s);
 const store={get(k,d){try{const v=localStorage.getItem("v6"+k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem("v6"+k,JSON.stringify(v))}catch(e){}}};
 const today=()=>new Date().toISOString().slice(0,10);
@@ -116,6 +116,7 @@ async function loadAll(){
  cases=(r.data||[]).map(x=>x.data);snap={};cases.forEach(c=>snap[c.id]=JSON.stringify(c));
  const r2=await sb.from("samples").select("data").order("created_at",{ascending:true});
  if(r2.error){samples=[];snapS={};survErr=r2.error.message}else{survErr="";samples=(r2.data||[]).map(x=>x.data);snapS={};samples.forEach(x=>snapS[x.id]=JSON.stringify(x))}
+ if(who==="prosecutor"||who==="cphp"){const dl=await sb.from("deletion_log").select("*").order("deleted_at",{ascending:false}).limit(100);delLog=dl.error?[]:(dl.data||[])}
  const s2=await sb.from("settings").select("value").eq("key","lib").maybeSingle();
  lib=(s2.data&&s2.data.value)||DEF_LIB;libSnap=JSON.stringify(lib)}
 async function refresh(){if(!CLOUD||demo||syncing||tab==="new"||!me)return;try{await loadAll();Object.keys(picCache).forEach(k=>{if(!picCache[k].length)delete picCache[k]});Object.keys(labCache).forEach(k=>{if(!labCache[k].length)delete labCache[k]});Object.keys(survCache).forEach(k=>{if(!survCache[k].length)delete survCache[k]});Object.keys(docCache).forEach(k=>{if(!docCache[k].length)delete docCache[k]});render()}catch(e){setBanner("Could not refresh: "+(e.message||e))}}
@@ -131,19 +132,75 @@ async function startSession(){
  who=me.role;role=ROLES[who][1];scope=ROLES[who][2]==="county"?"All":me.sub_county;
  try{await loadAll()}catch(e){setBanner("Could not load records: "+(e.message||e))}
  const m=$("#me");m.style.display="";m.innerHTML=`<b>${esc(me.full_name)}</b><div class="mu">${esc(ROLES[who][0])}${me.sub_county?" · "+esc(me.sub_county):""}</div><button class="btn alt" onclick="refresh()">Refresh</button> <button class="btn alt" onclick="doOut()">Sign out</button>`;
- tab=who==="lab"?"surv":ROLES[who][2]==="county"?"ov":"cases";sel=null;sync();render()}
+ tab=who==="lab"?"surv":ROLES[who][2]==="county"?"ov":(role==="sup"&&inboxN()?"inbox":"cases");sel=null;sync();render()}
 function newId(){if(!CLOUD)return"C-"+String(cases.length+1).padStart(3,"0");return"C-"+today().replace(/-/g,"").slice(2)+"-"+Math.random().toString(36).slice(2,6).toUpperCase()}
 function picsFor(c){if(c.demo)return[];if(!CLOUD)return getPics(c.id);if(c.insp.pp&&c.insp.pp.length&&picCache[c.id]===undefined){picCache[c.id]=[];loadPics(c)}return picCache[c.id]||[]}
 async function loadPics(c){try{const r=await sb.storage.from("evidence").createSignedUrls(c.insp.pp,3600);if(r.error)throw r.error;picCache[c.id]=r.data.map((x,i)=>({d:x.signedUrl,t:(c.insp.pt||[])[i]||""}))}catch(e){picCache[c.id]=[]}if(sel===c.id&&tab==="cases")render()}
 
 const L=k=>lib.find(x=>x.k===k)||lib[0];
-const audit=(c,t)=>{c.log.push([today(),ROLES[who][0]+(CLOUD&&me?" ("+me.full_name+")":""),t]);save()};
+const meStr=()=>ROLES[who][0]+(CLOUD&&me?" ("+me.full_name+")":"");
+const audit=(c,t)=>{c.log.push([today(),meStr(),t,new Date().toISOString()]);save()};
 const ro=()=>role==="dir";
 function overdue(c){return c.stage===4&&c.svc?.date&&!c.fu?.result&&addDays(c.svc.date,c.notice.days)<today()}
+
+let delLog=CLOUD?[]:store.get("dellog",[]);
+const seenKey=()=>"v6seen_"+(CLOUD&&me?me.id:who);
+const getSeen=()=>{try{return localStorage.getItem(seenKey())||""}catch(e){return""}};
+function inboxData(){
+ const mine=meStr(),seen=getSeen(),ev=[],act=[];
+ const watch=c=>role!=="pho"||!CLOUD||(me&&c.officer===me.full_name);
+ vis().filter(watch).forEach(c=>{
+  if(!c.court&&!(c.dec&&c.dec!=="Escalate")){
+   if(role==="sup"&&c.stage===2&&c.notice&&!c.notice.approved&&c.notice.reasons)act.push({c,txt:"Notice drafted and waiting for your approval"});
+   if(role==="legal"&&awaiting(c))act.push({c,txt:"Waiting for county sign-off"});
+   if(role==="sup"&&c.stage===6)act.push({c,txt:"Prosecution file in preparation"})}
+  (c.log||[]).forEach(l=>{if(l[3]&&l[3]>seen&&l[1]!==mine)ev.push({c,t:l[3],by:l[1],txt:l[2]})})});
+ ev.sort((a,b)=>b.t.localeCompare(a.t));return {ev,act}}
+const inboxN=()=>{if(who==="lab"||demo)return 0;try{const d=inboxData();return d.ev.length+d.act.length}catch(e){return 0}};
+function markSeen(){try{localStorage.setItem(seenKey(),new Date().toISOString())}catch(e){}render()}
+function inboxView(){
+ const d=inboxData(),go=id=>`onclick="tab='cases';sel='${id}';render()"`;
+ const a=d.act.map(x=>`<div class="item" ${go(x.c.id)}><div><b>${esc(x.c.premises)}</b><div class="mu">${x.c.id} · ${esc(x.c.sub)} · Officer ${esc(x.c.officer||"")}</div></div><div><span class="tag a">${esc(x.txt)}</span></div></div>`).join("");
+ const e=d.ev.slice(0,60).map(x=>`<div class="item" ${go(x.c.id)}><div><b>${esc(x.c.premises)}</b> <span class="mu">${x.c.id} · ${esc(x.c.sub)}</span><div>${esc(x.txt)}</div><div class="mu">${esc(x.by)} · ${esc(x.t.slice(0,16).replace("T"," "))} UTC</div></div></div>`).join("");
+ return `<div class="card list"><h2>Inbox</h2><p class="mu">What needs you, and what other officers have done in your area since you last marked this as read. The page checks for new activity every two minutes. There are no emails or text messages: you see new items here when you sign in or press Refresh.</p>
+ <h3>Needs your action</h3>${a||'<p class="mu">Nothing is waiting for you.</p>'}
+ <h3 style="margin-top:16px">New activity by other officers</h3>${e||'<p class="mu">No new activity.</p>'}
+ ${d.ev.length?'<button class="btn alt" style="margin-top:10px" onclick="markSeen()">Mark all as read</button>':""}</div>`}
+setInterval(()=>{if(CLOUD&&me&&!demo&&(tab==="inbox"||(tab==="cases"&&!sel)||tab==="ov")&&!/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||""))refresh()},120000);
+
+function filePaths(o,out){out=out||[];if(Array.isArray(o))o.forEach(v=>filePaths(v,out));else if(o&&typeof o==="object"){for(const k in o){const v=o[k];if(k==="path"&&typeof v==="string")out.push(v);else if(k==="pp"&&Array.isArray(v))v.forEach(p=>typeof p==="string"&&out.push(p));else filePaths(v,out)}}return out}
+const realDb=x=>CLOUD&&!demo&&!(x&&x.demo);
+async function askWhy(what){const w=(prompt("Why are you deleting "+what+"? The reason is recorded in the deletion log.")||"").trim();if(w.length<10){if(w!==""||true)alert("Deletion cancelled: give a reason of at least 10 characters.");return null}return w}
+async function logDel(kind,id,reason,snapshot){
+ const row={by_name:(me?me.full_name:ROLES[who][0]),kind,record_id:id,reason,snapshot,deleted_at:new Date().toISOString()};
+ if(realDb(snapshot)){const r=await sb.from("deletion_log").insert({by_name:row.by_name,kind,record_id:id,reason,snapshot});if(r.error)throw new Error("deletion log: "+r.error.message+". Run add-delete-rights.txt in Supabase first.")}
+ delLog.unshift(row);if(!CLOUD)store.set("dellog",delLog)}
+async function rmFiles(ps){if(!ps.length)return;const r=await sb.storage.from("evidence").remove(ps);if(r.error)alert("The record was deleted but some files could not be removed: "+r.error.message)}
+async function delCase(){const c=cases.find(x=>x.id===sel);if(!c||who!=="prosecutor")return;
+ const why=await askWhy("case "+c.id+" ("+c.premises+")");if(!why)return;
+ if(!confirm("Delete case "+c.id+", with its photos and documents, permanently?"))return;
+ try{await logDel("Case",c.id,why,c);
+  if(realDb(c)){const r=await sb.from("cases").delete().eq("id",c.id).select("id");if(r.error)throw r.error;if(!r.data||!r.data.length)throw new Error("not allowed. Run add-delete-rights.txt in Supabase first");await rmFiles(filePaths(c))}
+  cases=cases.filter(x=>x.id!==c.id);delete snap[c.id];delete picCache[c.id];delete docCache[c.id];sel=null;if(!CLOUD)save();render()}
+ catch(e){alert("Could not delete: "+(e.message||e))}}
+async function delSample(){const x=samples.find(y=>y.id===selS);if(!x||who!=="prosecutor")return;
+ const why=await askWhy("sample "+x.ref);if(!why)return;if(!confirm("Delete sample "+x.ref+" and its documents permanently?"))return;
+ try{await logDel("Sample",x.id,why,x);
+  if(realDb(x)){const r=await sb.from("samples").delete().eq("id",x.id).select("id");if(r.error)throw r.error;if(!r.data||!r.data.length)throw new Error("not allowed. Run add-delete-rights.txt in Supabase first");await rmFiles(filePaths(x))}
+  samples=samples.filter(y=>y.id!==x.id);delete snapS[x.id];delete survCache[x.id];selS=null;if(!CLOUD)save();render()}
+ catch(e){alert("Could not delete: "+(e.message||e))}}
+async function delDoc(i){const c=cases.find(x=>x.id===sel),d=c&&(c.docs||[])[i];if(!d||who!=="prosecutor")return;
+ const why=await askWhy("the document "+d.name);if(!why)return;if(!confirm("Remove "+d.name+" permanently?"))return;
+ try{await logDel("Document",c.id+": "+d.name,why,d);if(realDb(c)&&d.path)await rmFiles([d.path]);c.docs.splice(i,1);delete docCache[c.id];audit(c,"Document removed by the Prosecutor: "+d.name+". Reason: "+why);render()}
+ catch(e){alert("Could not remove: "+(e.message||e))}}
+async function delSurvDoc(i){const x=samples.find(y=>y.id===selS),fs=allF(x),f=fs[i];if(!f||who!=="prosecutor")return;
+ const why=await askWhy("the document "+f.name);if(!why)return;if(!confirm("Remove "+f.name+" permanently?"))return;
+ try{await logDel("Document",x.ref+": "+f.name,why,f);if(realDb(x)&&f.path)await rmFiles([f.path]);const n=((x.res&&x.res.files)||[]).length;if(i<n)x.res.files.splice(i,1);else x.docs.splice(i-n,1);delete survCache[x.id];x.log.push([today(),meStr(),"Document removed by the Prosecutor: "+f.name+". Reason: "+why,new Date().toISOString()]);save();render()}
+ catch(e){alert("Could not remove: "+(e.message||e))}}
 function render(){
- $("#nav").innerHTML=[...(!CLOUD||ROLES[who][2]==="county"?[["ov","County overview"],["lab","Lab queue"]]:[]),["cases","Cases"],...(who==="lab"?[]:[["new","New inspection"]]),["surv","Surveillance"],["lib","Legal library"],["rep","Reports"],["dash","Dashboard"],["aud","Audit trail"]].map(([k,n])=>`<button class="${tab===k?"on":""}" onclick="tab='${k}';sel=null;selS=null;render();refresh()">${n}</button>`).join("");
+ $("#nav").innerHTML=[...(!CLOUD||ROLES[who][2]==="county"?[["ov","County overview"],["lab","Lab queue"]]:[]),["cases","Cases"],...(who==="lab"?[]:[["inbox","Inbox"+(inboxN()?" ("+inboxN()+")":"")],["new","New inspection"]]),["surv","Surveillance"],["lib","Legal library"],["rep","Reports"],["dash","Dashboard"],["aud","Audit trail"]].map(([k,n])=>`<button class="${tab===k?"on":""}" onclick="tab='${k}';sel=null;selS=null;render();refresh()">${n}</button>`).join("");
  if(tab!=="new")tmpPh=[];
- const f={cases:sel?detail:list,new:newCase,lib:library,dash:dash,rep:reportsView,ov:ovView,lab:labView,surv:survView,aud:auditView}[tab];$("#app").innerHTML=f();if(tab==="new")drawPh();}
+ const f={inbox:inboxView,cases:sel?detail:list,new:newCase,lib:library,dash:dash,rep:reportsView,ov:ovView,lab:labView,surv:survView,aud:auditView}[tab];$("#app").innerHTML=f();if(tab==="new")drawPh();}
 function list(){
  const q=vis().map(c=>`<div class="item" onclick="sel='${c.id}';render()"><div><b>${esc(c.premises)}</b><div class="mu">${c.id} · ${esc(c.sub)} · ${c.vk?esc(L(c.vk).name):"Finding not yet confirmed"}</div></div><div>${c.src==="lab"?'<span class="tag">Lab sample</span> ':''}${overdue(c)?'<span class="tag r">Overdue</span> ':''}${c.hr?'<span class="tag a">High risk</span> ':''}<span class="tag">${c.court?c.court.outcome:STAGES[c.stage]}</span></div></div>`).join("");
  return `<div class="card list"><h2>Cases</h2>${q||'<p class="mu">No cases yet. Start one under New inspection.</p>'}</div>`}
@@ -175,7 +232,8 @@ async function mk(){
   catch(e){if(bt)bt.disabled=false;$("#err").innerHTML=gate(["Photos could not be uploaded: "+(e.message||e)+". Check your connection and save again."]);return}}
  else if(!putPics(c.id,tmpPh)){$("#err").innerHTML=gate(["Photos could not be saved on this device. Remove some photos or free up storage, then save again."]);return}
  cases.push(c);tmpPh=[];audit(c,"Case opened, inspection locked");tab="cases";sel=c.id;render()}
-function steps(c){return `<div class="steps">${STAGES.map((s,i)=>`<div class="${i<c.stage?"done":i===c.stage?"cur":""}">${s}</div>`).join("")}</div>`}
+function skipped(c,i){if(c.route==="clear")return i>=2&&i<=7;if(c.route==="direct")return i>=2&&i<=5;return false}
+function steps(c){return `<div class="steps">${STAGES.map((s,i)=>`<div class="${skipped(c,i)?"skip":i<c.stage?"done":i===c.stage?"cur":""}">${s}</div>`).join("")}</div>`}
 function detail(){
  const c=cases.find(x=>x.id===sel);let h=`<button class="btn alt" onclick="sel=null;render()">Back to cases</button> <button class="btn alt" onclick="window.print()">Print or save case file (PDF)</button><div class="card" style="margin-top:12px"><h2>${esc(c.premises)} <span class="mu">${c.id}</span></h2><div class="mu">${esc(c.sub)}${c.ward?" · "+esc(c.ward)+" ward":""} · Officer ${esc(c.officer)} · Inspected ${c.insp.date}</div>${steps(c)}`;
  {const pics=picsFor(c);h+=`<details open><summary>Inspection record (locked)</summary><p>${c.insp.gps?"Location "+esc(c.insp.gps)+" · ":""}${c.insp.photos} photo${c.insp.photos==1?"":"s"}<br>${esc(c.insp.notes)}</p>${!pics.length&&c.insp.photos?'<p class="mu">'+(c.demo?"Sample case: no photos are stored.":CLOUD?"Photos are loading, or could not be loaded. Press Refresh to try again.":"Photos for this case are not stored on this device.")+'</p>':""}${pics.map((p,i)=>`<img class="pic" onclick="this.classList.toggle('big')" src="${p.d}" alt="Inspection photo ${i+1}" title="Added ${esc(p.t)}">`).join("")}</details>`;}
@@ -183,18 +241,30 @@ function detail(){
  if(c.court)h+=`<p><span class="tag ${c.court.outcome==="Dismissed"||c.court.outcome==="Withdrawn"?"r":"g"}">${esc(c.court.outcome)}</span> ${c.court.date}${c.court.reason?" · "+esc(c.court.reason):""}</p>`;
  else if(c.stage===1)h+=sFinding(c);else if(c.stage===2)h+=sNotice(c);else if(c.stage===3)h+=sService(c);else if(c.stage===4)h+=sFollow(c);else if(c.stage===5)h+=sDecision(c);else if(c.stage===6)h+=sPros(c);else if(c.stage===7)h+=sCourt(c);
  if(c.dec&&c.dec!=="Escalate"&&!c.court)h+=`<p><span class="tag g">Closed: ${esc(c.dec)}</span></p>`;
- return h+`</div>${docCard(c)}<div class="card"><h3>Audit trail</h3>${c.log.map(l=>`<div class="mu">${l[0]} · ${l[1]} · ${esc(l[2])}</div>`).join("")}</div>`}
+ return h+`</div>${docCard(c)}${who==="prosecutor"?`<div class="card"><h3>Delete this case</h3><p class="mu">Only the County Public Health Prosecutor can delete. You will be asked for a reason, which is recorded in the deletion log with a copy of the record.</p><button class="btn alt" onclick="delCase()">Delete this case…</button></div>`:""}<div class="card"><h3>Audit trail</h3>${c.log.map(l=>`<div class="mu">${l[0]} · ${l[1]} · ${esc(l[2])}</div>`).join("")}</div>`}
+const NOTICE_REQ={clos:"Closure is itself done by notice (Food Hygiene Regs reg 16 / Nakuru Act s.45).",nuis:"A nuisance notice under Public Health Act s.119 must be served first. Only if it is ignored does the s.120 complaint to a magistrate follow.",nuisN:"The nuisance must first be the subject of a notice, as for the Public Health Act s.119 procedure. Confirm the Nakuru Act section with the Prosecutor.",san:"Serve a notice first. The offence arises from not complying with it.",waste:"Serve a notice first (Nakuru Act s.58 to 59). The offence arises from not complying with it.",effl:"Serve a notice first. Confirm the Nakuru Act section with the Prosecutor.",dis:"The Public Health Act s.22 notice to cleanse is the basis of the offence."};
+const ROUTES=[["clear","Nothing wrong found: close the case","The premises comply. The case closes with this report and the inspection photos."],["direct","Seize and prosecute: no notice first","For offences that stand without a prior notice, for example unfit food that has been seized, or trading without a licence. The case goes straight to the prosecution file."],["notice","Serve a statutory notice","Closure, nuisance abatement, cleansing or improvement notice. The case then goes through service, follow-up and decision."],["warn","Warning letter only","A courtesy warning. It is not a statutory notice and cannot be enforced by itself."]];
+function setRoute(k){const c=cases.find(x=>x.id===sel);c.route=k;save();render()}
+function setRF(k,v){const c=cases.find(x=>x.id===sel);c[k]=v;save()}
 function sFinding(c){
  const opts=lib.map(l=>`<option value="${l.k}" ${c.vk===l.k?"selected":""}>${esc(l.name)}</option>`).join("");
- const l=c.vk?L(c.vk):null;
- return sitPanel(c)+`<h3>Finding and legal basis</h3><label>Violation</label><select id="vk" onchange="c_=cases.find(x=>x.id===sel);c_.vk=this.value;save();render()"><option value="">Select…</option>${opts}</select>${l?`<div class="gate" style="border-color:var(--ac)"><b>${esc(l.act)}</b><br>${esc(l.sec)}<br><b>Penalty:</b> ${esc(l.pen)}<br><span class="mu">${esc(l.text)}</span>${l.ver?"":'<br><span class="tag a">Not yet verified by the County Prosecutor: confirm before issuing a notice</span>'}</div>`:""}
- ${l?.high?'<p><span class="tag a">High risk: county sign-off (County PHO or Prosecutor) needed before notice is served</span></p>':""}
- ${btn(role==="pho"||role==="sup","Confirm finding","advFind()",fBlock(c,l))}`}
+ const l=c.vk?L(c.vk):null,r=c.route;
+ const pick=`<h3>What is the outcome of this inspection?</h3><div class="chk">${ROUTES.map(x=>`<label><input type="radio" name="rt" ${r===x[0]?"checked":""} onchange="setRoute('${x[0]}')"> <b>${x[1]}</b><br><span class="mu">${x[2]}</span></label>`).join("")}</div>`;
+ if(!r)return pick+'<p class="mu">Choose the route. The law does not require a notice in every case, and the system will not make you write one that is not needed.</p>';
+ if(r==="clear"){const ok=(c.clearNote||"").trim().length>=15;return pick+`<label>What did you check and why does the premises comply? (required)</label><textarea onchange="setRF('clearNote',this.value);render()">${esc(c.clearNote||"")}</textarea>${btn(role==="pho"||role==="sup","Close case: premises compliant","closeClear()",ok?[]:["Say what was checked and why the premises comply"])}`}
+ const blocked=r==="direct"&&c.vk&&NOTICE_REQ[c.vk];
+ const body=sitPanel(c)+`<h3>Finding and legal basis</h3><label>Violation</label><select id="vk" onchange="c_=cases.find(x=>x.id===sel);c_.vk=this.value;save();render()"><option value="">Select…</option>${opts}</select>${l?`<div class="gate" style="border-color:var(--ac)"><b>${esc(l.act)}</b><br>${esc(l.sec)}<br><b>Penalty:</b> ${esc(l.pen)}<br><span class="mu">${esc(l.text)}</span>${l.ver?"":'<br><span class="tag a">Not yet verified by the County Prosecutor: confirm before issuing a notice or filing</span>'}</div>`:""}`;
+ let extra="";
+ if(r==="direct")extra=`<div class="gate" style="border-color:var(--ac)"><b>Direct prosecution</b><ul><li>No notice is needed only where the offence stands on its own. Say why in the box below.</li><li>The prosecution file will still need the inspection report, evidence, witness statements and the ODPP authority.</li><li>Be fair: record that the person was told of the allegation and could respond (Article 50).</li></ul></div>${blocked?`<div class="gate"><b>Blocked:</b> this violation cannot go straight to prosecution. ${esc(NOTICE_REQ[c.vk])} Choose “Serve a statutory notice” instead.</div>`:""}<label>Why is a notice not required for this offence? (required)</label><textarea onchange="setRF('directWhy',this.value);render()">${esc(c.directWhy||"")}</textarea>`;
+ if(r==="warn")extra='<div class="gate" style="border-color:var(--ac)"><b>Warning only</b><ul><li>A warning is good practice for minor defects, but it is not a statutory notice.</li><li>If the problem is not fixed, you can still serve a statutory notice afterwards. A warning alone cannot be the basis of a nuisance or closure prosecution.</li></ul></div>';
+ if(r==="notice"&&l?.high)extra='<p><span class="tag a">High risk: county sign-off (County PHO or Prosecutor) needed before notice is served</span></p>';
+ const bt=r==="direct"?"Confirm finding and prepare prosecution file":r==="warn"?"Confirm finding and write warning letter":"Confirm finding";
+ return pick+body+extra+btn(role==="pho"||role==="sup",bt,"advFind()",fBlock(c,l))}
 function btn(ok,t,fn,block){block=block||[];if(!ok)return `<p class="mu">Your role cannot do this step.</p>`;return gate(block)+`<button class="btn" ${block.length?"disabled":""} onclick="${fn}">${t}</button>`}
 function setSit(k,on){const c=cases.find(x=>x.id===sel);c.sit=(c.sit||[]).filter(x=>x!==k);if(on)c.sit.push(k);save();render()}
 function setSz(k,v){const c=cases.find(x=>x.id===sel);c.sz=c.sz||{items:"",signed:false};c.sz[k]=v;save();render()}
 function setSample(k,v){const c=cases.find(x=>x.id===sel);c.sample=c.sample||{sent:false,ref:""};c.sample[k]=v;if(k==="sent"&&v)c.sample.at=today();save();render()}
-function fBlock(c,l){const b=[],s=c.sit||[];if(s.includes("unfit")&&c.sample&&c.sample.sent&&!(c.sample.ref||"").trim())b.push("Record the sample reference or seal number");if(!s.length)b.push("Tick what you found at the premises");if(!l)b.push("Select the violation");if(s.includes("unfit")){if(((c.sz||{}).items||"").trim().length<10)b.push("Record the food seized: what it is and how much");if(!(c.sz||{}).signed)b.push("Confirm the inventory was signed and a copy given to the owner or a witness")}return b}
+function fBlock(c,l){const b=[],s=c.sit||[];if(!c.route)b.push("Choose the outcome of the inspection");if(c.route==='direct'){if(c.vk&&NOTICE_REQ[c.vk])b.push('This violation needs a notice first: choose Serve a statutory notice');if((c.directWhy||'').trim().length<15)b.push('Say why a notice is not required for this offence')}if(s.includes("unfit")&&c.sample&&c.sample.sent&&!(c.sample.ref||"").trim())b.push("Record the sample reference or seal number");if(!s.length)b.push("Tick what you found at the premises");if(!l)b.push("Select the violation");if(s.includes("unfit")){if(((c.sz||{}).items||"").trim().length<10)b.push("Record the food seized: what it is and how much");if(!(c.sz||{}).signed)b.push("Confirm the inventory was signed and a copy given to the owner or a witness")}return b}
 function sitPanel(c){const s=c.sit||[],z=c.sz||{items:"",signed:false};
  const box=(k,t)=>`<label><input type="checkbox" ${s.includes(k)?"checked":""} onchange="setSit('${k}',this.checked)"> ${t}</label>`;
  const card=(t,li)=>`<div class="gate" style="border-color:var(--ac)"><b>${t}</b><ul>${li.map(x=>`<li>${x}</li>`).join("")}</ul></div>`;
@@ -204,7 +274,13 @@ function sitPanel(c){const s=c.sit||[],z=c.sz||{items:"",signed:false};
  if(s.includes("premises"))h+=card("Unsanitary premises: a closure notice is available",["Serve a notice under Food Hygiene Regulations reg 16 or Nakuru Act s.45. It can require cleaning or repair, or that the plant is not used until the conditions are met.","It applies only where the situation, construction or disrepair of the premises exposes food to contamination.","The person may appeal within 14 days (to the county executive member under s.45; to the Cabinet Secretary under reg 16). Diarise it.","Penalty for ignoring the notice: Nakuru Act s.46, up to KSh 50,000 or 9 months. Closure needs county sign-off in this system."]);
  if(s.includes("nolic"))h+=card("No licence: notice and prosecution, not closure",["No premises may be used for food without a licence: Food Hygiene Regs reg 3; Nakuru Act ss.37–38.","The Nakuru Act has no express power to suspend or revoke a licence. A court may cancel one after conviction (Cap. 254 s.34).","Penalty: confirm the section with the Prosecutor (Nakuru Act s.52 applies to butchery offences)."]);
  return h}
-function advFind(){const c=cases.find(x=>x.id===sel);c.hr=L(c.vk).high;c.stage=2;audit(c,"Finding confirmed: "+L(c.vk).name+" ["+(c.sit||[]).join(", ")+"]");render()}
+function advFind(){const c=cases.find(x=>x.id===sel);if(c.route==="direct"&&NOTICE_REQ[c.vk])return;c.hr=c.route!=="warn"&&!!L(c.vk).high;
+ audit(c,"Finding confirmed: "+L(c.vk).name+" ["+(c.sit||[]).join(", ")+"]. Route: "+({direct:"direct prosecution, no notice",warn:"warning letter only",notice:"statutory notice"}[c.route]||c.route));
+ if(c.route==="direct"){c.stage=6;audit(c,"No notice served. Reason: "+c.directWhy)}
+ else{c.stage=2;if(c.route==="warn")c.notice={type:"Warning letter",days:L(c.vk).days,reasons:"",approved:false}}
+ render()}
+function closeClear(){const c=cases.find(x=>x.id===sel);if((c.clearNote||"").trim().length<15)return;c.vk=null;c.hr=false;c.dec="Compliant, no action needed";c.stage=8;audit(c,"Closed: premises compliant. "+c.clearNote);render()}
+function backToNotice(){const c=cases.find(x=>x.id===sel);c.priorWarn=c.notice;c.priorWarnSvc=c.svc;c.route="notice";c.notice=null;c.svc=null;c.fu={};c.dec=null;c.stage=2;audit(c,"Warning letter was not enough: statutory notice to be served");render()}
 function priorExists(c){return cases.some(x=>x.premises===c.premises&&x.notice&&x.notice.type==="Improvement notice"&&x.svc?.proof)}
 const NTYPES=["Improvement notice","Closure notice","Nuisance abatement notice","Cleanse and disinfect notice","Warning letter"];
 const NHELP={"Improvement notice":"Orders works within a set time. For unsanitary food premises it is the reg 16(1)(a) / Nakuru Act s.45 notice to clean or repair.","Closure notice":"Food premises only: reg 16(1)(b) / Nakuru Act s.45. The premises must not be used until conditions are met and the office gives written clearance. Needs a prior improvement notice, unless the premises are unsanitary.","Nuisance abatement notice":"Public Health Act s.119. Name the s.118(1) paragraph.","Cleanse and disinfect notice":"Public Health Act ss.21 and 22. Use only where the premises are linked to an infectious-disease case.","Warning letter":"A warning only. It is not a statutory notice and cannot be enforced by itself."};
@@ -242,7 +318,7 @@ function sNotice(c){
  let extra=x.length?`<div class="row">${x.join("")}</div>`:"";
  if(t==="Nuisance abatement notice")extra+='<p class="mu">(b) premises in poor repair, dirty or favouring the spread of infectious disease · (c) foul drains, toilets or refuse bins · (h) accumulated refuse · (k) dilapidated, overcrowded, poor light or ventilation · (s) any other thing injurious to health.</p>';
  if(t==="Cleanse and disinfect notice")extra+=`<div class="row"><div><label>Infectious disease</label><input value="${esc(n.disease||"")}" onchange="upN('disease',this.value)"></div></div><label>Link to a case (who was ill, where and when)</label><textarea onchange="upN('caselink',this.value)">${esc(n.caselink||"")}</textarea><div class="chk"><label><input type="checkbox" ${n.stop?"checked":""} onchange="upN('stop',this.checked)"> Also order the building not to be used (needs rules gazetted under section 36)</label></div>${n.stop?`<label>Gazette notice or Legal Notice number of the section 36 rules</label><input value="${esc(n.gaz||"")}" onchange="upN('gaz',this.value)">`:""}`;
- return `<h3>Notice</h3><div class="row"><div><label>Notice type</label><select onchange="upN('type',this.value)">${NTYPES.map(k=>`<option ${t===k?"selected":""}>${k}</option>`).join("")}</select></div><div><label>Days to comply</label><input type="number" min="1" value="${n.days}" onchange="upN('days',this.value)"></div></div>
+ return `<h3>Notice</h3><div class="row"><div><label>Notice type</label><select onchange="upN('type',this.value)">${(c.route==="warn"?["Warning letter"]:c.route==="notice"?NTYPES.filter(k=>k!=="Warning letter"):NTYPES).map(k=>`<option ${t===k?"selected":""}>${k}</option>`).join("")}</select></div><div><label>Days to comply</label><input type="number" min="1" value="${n.days}" onchange="upN('days',this.value)"></div></div>
  <p class="mu">${esc(NHELP[t]||"")}</p>${extra}
  <label>Defects found and reasons</label><textarea onchange="upN('reasons',this.value)">${esc(n.reasons)}</textarea>
  ${t==="Warning letter"?"":`<label>${t==="Closure notice"?"Conditions to be met before reopening":"Works required"} (one per line)</label><textarea onchange="upN('works',this.value)">${esc(n.works||"")}</textarea>`}
@@ -270,9 +346,9 @@ function docLinks(c){if(!CLOUD||c.demo||!(c.docs||[]).some(d=>d.path))return[];i
 async function loadDocs(c){try{const ps=c.docs.filter(d=>d.path);const r=await sb.storage.from("evidence").createSignedUrls(ps.map(d=>d.path),3600);if(r.error)throw r.error;docCache[c.id]=r.data.map((x,i)=>({name:ps[i].name,url:x.signedUrl}))}catch(e){docCache[c.id]=[]}if(sel===c.id&&tab==="cases")render()}
 function docCard(c){
  const ds=c.docs||[],links=docLinks(c);let li=0;
- const rows=ds.map(d=>{let a=esc(d.name);if(d.path){const l=links[li++];a=l?`<a href="${l.url}" target="_blank" rel="noopener">${esc(d.name)}</a>`:esc(d.name)+" (loading… press Refresh if it does not appear)"}else if(CLOUD&&!c.demo)a=esc(d.name);return `<div>${esc(d.kind)}: ${a} <span class="mu">· added ${esc(d.at||"")}${d.by?" by "+esc(d.by):""}</span></div>`}).join("");
+ const rows=ds.map((d,di)=>{let a=esc(d.name);if(d.path){const l=links[li++];a=l?`<a href="${l.url}" target="_blank" rel="noopener">${esc(d.name)}</a>`:esc(d.name)+" (loading… press Refresh if it does not appear)"}else if(CLOUD&&!c.demo)a=esc(d.name);return `<div>${esc(d.kind)}: ${a} <span class="mu">· added ${esc(d.at||"")}${d.by?" by "+esc(d.by):""}</span>${who==="prosecutor"?` <a href="#" onclick="delDoc(${di});return false">remove</a>`:""}</div>`}).join("");
  const can=(role==="pho"||role==="sup"||role==="legal")&&!c.demo;
- const up=can?`<h4 style="margin:12px 0 4px">Add a document</h4><div class="row"><div><label>Kind of document</label><select id="cd_k">${DOCKINDS.map(o=>`<option>${o}</option>`).join("")}</select></div><div><label>Photo, scan or file (PDF or Word). Up to 5 files, 15 MB each.</label><input type="file" multiple accept="image/*,application/pdf,.pdf,.doc,.docx" onchange="caseDocFiles=[...this.files].slice(0,5)"></div></div><div id="cd_e"></div><button class="btn" id="cd_b" onclick="uploadCaseDocs()">Upload</button><p class="mu">Upload the signed notice as soon as it is served. Uploaded files cannot be removed.</p>`:"";
+ const up=can?`<h4 style="margin:12px 0 4px">Add a document</h4><div class="row"><div><label>Kind of document</label><select id="cd_k">${DOCKINDS.map(o=>`<option>${o}</option>`).join("")}</select></div><div><label>Photo, scan or file (PDF or Word). Up to 5 files, 15 MB each.</label><input type="file" multiple accept="image/*,application/pdf,.pdf,.doc,.docx" onchange="caseDocFiles=[...this.files].slice(0,5)"></div></div><div id="cd_e"></div><button class="btn" id="cd_b" onclick="uploadCaseDocs()">Upload</button><p class="mu">Upload the signed notice as soon as it is served. Only the County Public Health Prosecutor can remove a file.</p>`:"";
  return `<div class="card"><h3>Documents</h3>${rows||'<p class="mu">No documents uploaded yet.</p>'}${up}</div>`}
 async function uploadCaseDocs(){const c=cases.find(x=>x.id===sel);if(!caseDocFiles.length){$("#cd_e").innerHTML=gate(["Choose a file first"]);return}
  const b=$("#cd_b");b.disabled=true;const r=await addDocs(c,caseDocFiles,$("#cd_k").value);b.disabled=false;
@@ -294,16 +370,17 @@ function sFollow(c){
  <label>Notes</label><textarea id="fn"></textarea><button class="btn" onclick="doFu()">Record re-inspection</button>`}
 function doFu(){const c=cases.find(x=>x.id===sel);c.fu={date:$("#fd").value,result:$("#fr").value,notes:$("#fn").value};c.stage=5;audit(c,"Re-inspection: "+c.fu.result);render()}
 function sDecision(c){
- return `<h3>Decision</h3><p>Re-inspection result: <b>${esc(c.fu.result)}</b></p>${role==="pho"||role==="sup"?`<div class="row"><button class="btn alt" onclick="dec('Complied and closed')">Close: complied</button><button class="btn alt" onclick="dec('Extension granted')">Grant extension</button><button class="btn" onclick="dec('Escalate')">Escalate to prosecution</button></div>`:'<p class="mu">PHO or supervisor decides.</p>'}`}
+ return `<h3>Decision</h3><p>Re-inspection result: <b>${esc(c.fu.result)}</b></p>${role==="pho"||role==="sup"?`<div class="row"><button class="btn alt" onclick="dec('Complied and closed')">Close: complied</button><button class="btn alt" onclick="dec('Extension granted')">Grant extension</button>${c.route==="warn"&&NOTICE_REQ[c.vk]?`<button class="btn" onclick="backToNotice()">Serve a statutory notice</button>`:`<button class="btn" onclick="dec('Escalate')">Escalate to prosecution</button>`}</div>${c.route==="warn"&&NOTICE_REQ[c.vk]?`<p class="mu">A warning letter is not a statutory notice. ${esc(NOTICE_REQ[c.vk])}</p>`:""}`:'<p class="mu">PHO or supervisor decides.</p>'}`}
 function dec(d){const c=cases.find(x=>x.id===sel);c.dec=d;audit(c,"Decision: "+d);if(d==="Escalate")c.stage=6;else if(d==="Extension granted"){c.stage=4;c.fu={};c.notice.days=+c.notice.days+7;c.dec=null}else c.stage=8;render()}
+const NA0=c=>c.route==="direct"?[1,2,3]:[];
 function sPros(c){
- const ticks=PRE.map((p,i)=>`<label><input type="checkbox" ${c.pf[i]?"checked":""} onchange="pf(${i},this.checked)"> ${p}</label>`).join("");
- const miss=PRE.filter((p,i)=>!c.pf[i]&&i!==5);
+ const ticks0=PRE.map((p,i)=>NA0(c).includes(i)?`<label class="mu">Not applicable: no notice served (direct prosecution). <s>${p}</s></label>`:`<label><input type="checkbox" ${c.pf[i]?"checked":""} onchange="pf(${i},this.checked)"> ${p}</label>`).join("");const ticks=ticks0;
+ const NA=c.route==="direct"?[1,2,3]:[];const miss=PRE.filter((p,i)=>!c.pf[i]&&i!==5&&!NA.includes(i));
  const block=miss.map(m=>"Tick: "+m);if(c.hr&&!c.legalOK)block.push("County sign-off");
- return `<h3>Prosecution readiness</h3><div class="chk">${ticks}</div>${role==="legal"&&c.hr&&!c.legalOK?'<button class="btn alt" onclick="legalOK()">Sign off</button>':""}${gate(block)}<button class="btn" ${block.length?"disabled":""} onclick="toCourt()">Send file to county attorney / ODPP</button>`}
+ return `<h3>Prosecution readiness</h3>${c.route==="direct"?`<p class="mu"><span class="tag a">Direct prosecution, no notice served</span> ${esc(c.directWhy||"")}</p>`:""}<div class="chk">${ticks}</div>${role==="legal"&&c.hr&&!c.legalOK?'<button class="btn alt" onclick="legalOK()">Sign off</button>':""}${gate(block)}<button class="btn" ${block.length?"disabled":""} onclick="toCourt()">Lodge the prosecution file</button>`}
 function pf(i,v){const c=cases.find(x=>x.id===sel);c.pf[i]=v;save();render()}
 function toCourt(){const c=cases.find(x=>x.id===sel);c.stage=7;audit(c,"Prosecution file sent");render()}
-function sCourt(c){if(who!=="prosecutor")return `<h3>Court</h3><p class="mu">With the County Public Health Prosecutor, who records the court outcome.</p>`;return `<h3>Court outcome</h3><div class="row"><div><label>Date</label><input id="cd" type="date" value="${today()}"></div><div><label>Outcome</label><select id="co"><option>Convicted</option><option>Dismissed</option><option>Withdrawn</option><option>Adjourned</option></select></div></div><label>Reason (required if lost or withdrawn)</label><input id="cr"><button class="btn" onclick="doCourt()">Record outcome</button><div id="err"></div>`}
+function sCourt(c){if(!(role==="pho"||role==="sup"||role==="legal"))return `<h3>Court</h3><p class="mu">With the prosecuting officer, who records the court outcome.</p>`;return `<h3>Court outcome</h3><div class="row"><div><label>Date</label><input id="cd" type="date" value="${today()}"></div><div><label>Outcome</label><select id="co"><option>Convicted</option><option>Dismissed</option><option>Withdrawn</option><option>Adjourned</option></select></div></div><label>Reason (required if lost or withdrawn)</label><input id="cr"><button class="btn" onclick="doCourt()">Record outcome</button><div id="err"></div>`}
 function doCourt(){const c=cases.find(x=>x.id===sel),o=$("#co").value,r=$("#cr").value.trim();if((o==="Dismissed"||o==="Withdrawn")&&!r){$("#err").innerHTML=gate(["State why the case was lost or withdrawn"]);return}
  c.court={date:$("#cd").value,outcome:o,reason:r};audit(c,"Court: "+o);render()}
 function library(){
@@ -328,8 +405,9 @@ function dash(){
  <div class="card"><h3>Why cases were lost or withdrawn</h3>${Object.keys(rs).length?`<table>${Object.entries(rs).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join("")}</table>`:'<p class="mu">No lost cases yet.</p>'}</div>
  <div class="card"><h3>Cases by sub-county</h3><table>${Object.entries(bs).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join("")}</table></div>`}
 function auditView(){
- const all=vis().flatMap(c=>c.log.map(l=>[...l,c.id])).sort((a,b)=>b[0].localeCompare(a[0]));
- return `<div class="card"><h2>Audit trail</h2><p class="mu">Entries are added automatically and cannot be edited in this view.</p><table>${all.slice(0,80).map(l=>`<tr><td>${l[0]}</td><td>${l[3]}</td><td>${l[1]}</td><td>${esc(l[2])}</td></tr>`).join("")}</table></div>`}
+ const all=vis().flatMap(c=>c.log.map(l=>[l[0],l[1],l[2],c.id,l[3]||l[0]])).sort((a,b)=>b[4].localeCompare(a[4]));
+ const dl=(who==="prosecutor"||who==="cphp")?`<div class="card"><h3>Deletion log</h3><p class="mu">Everything the County Public Health Prosecutor deletes is recorded here with the reason. A copy of each deleted record is kept in the database.</p>${delLog.length?`<table>${delLog.slice(0,60).map(d=>`<tr><td>${esc((d.deleted_at||"").slice(0,10))}</td><td>${esc(d.by_name||"")}</td><td>${esc(d.kind)} ${esc(d.record_id)}</td><td>${esc(d.reason||"")}</td></tr>`).join("")}</table>`:'<p class="mu">Nothing has been deleted.</p>'}</div>`:"";
+ return `<div class="card"><h2>Audit trail</h2><p class="mu">Entries are added automatically and cannot be edited in this view.</p><table>${all.slice(0,80).map(l=>`<tr><td>${l[0]}</td><td>${l[3]}</td><td>${l[1]}</td><td>${esc(l[2])}</td></tr>`).join("")}</table></div>${dl}`}
 let RF={sub:"",ward:"",off:"",vk:"",from:"",to:"",st:""};
 function statusOf(c){return c.court?c.court.outcome:(c.dec&&c.dec!=="Escalate")?"Closed: "+c.dec:overdue(c)?"Overdue":(STAGES[c.stage]||"Closed")}
 function repRows(){const o=RF.off.toLowerCase();return vis().filter(c=>(!RF.sub||c.sub===RF.sub)&&(!RF.ward||c.ward===RF.ward)&&(!o||(c.officer||"").toLowerCase().includes(o))&&(!RF.vk||c.vk===RF.vk)&&(!RF.from||c.insp.date>=RF.from)&&(!RF.to||c.insp.date<=RF.to)&&(!RF.st||statusOf(c)===RF.st))}
@@ -434,11 +512,11 @@ function survDetail(x){
   else if(role==="lab"&&x.result==="Unsatisfactory")h+='<p>This result may need enforcement action. Referring opens a case that the sub-county PHO sees and continues.</p><button class="btn" onclick="referSurv()">Refer to the sub-county PHO as a case</button>'}
  else if(role==="lab")h+=`<h3>Record the result</h3><div class="row"><div><label>Date received</label><input id="sr_r" type="date" value="${today()}"></div><div><label>Tested at (laboratory)</label><input id="sr_t" value="${esc(x.sentTo||"County Food Laboratory")}"></div><div><label>Result</label><select id="sr_res"><option value="">Select…</option>${SRES.map(o=>`<option>${o}</option>`).join("")}</select></div><div><label>Analyst</label><input id="sr_a" value="${esc(CLOUD&&me?me.full_name:"")}"></div><div><label>Certificate number</label><input id="sr_c"></div></div><label>Findings (values found, limits, comments)</label><textarea id="sr_n"></textarea><label>Analysis certificate and result documents (PDF or Word, or a photo). Up to 5 files, 10 MB each. You can add more later.</label><input type="file" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onchange="survFiles=[...this.files].slice(0,5)"><div id="sr_e"></div><button class="btn" id="sr_b" onclick="saveSurvRes()">Record result (locks the record)</button>`;
  else h+='<p class="mu">Waiting for the County Food Laboratory to record the result.</p>';
- return h+`</div>${docsCard(x)}<div class="card"><h3>History</h3>${x.log.map(l=>`<div class="mu">${esc(l[0])} · ${esc(l[1])} · ${esc(l[2])}</div>`).join("")}</div>`}
+ return h+`</div>${docsCard(x)}${who==="prosecutor"?`<div class="card"><h3>Delete this sample</h3><p class="mu">Recorded in the deletion log with a copy of the record. A case already opened from this sample is not deleted.</p><button class="btn alt" onclick="delSample()">Delete this sample…</button></div>`:""}<div class="card"><h3>History</h3>${x.log.map(l=>`<div class="mu">${esc(l[0])} · ${esc(l[1])} · ${esc(l[2])}</div>`).join("")}</div>`}
 function docsCard(x){
  const fs=allF(x),links=survLinks(x);let li=0;
- const rows=fs.map(f=>{let a=esc(f.name);if(f.path){const l=links[li++];a=l?`<a href="${l.url}" target="_blank" rel="noopener">${esc(f.name)}</a>`:esc(f.name)+" (loading… press Refresh if it does not appear)"}return `<div>${esc(f.kind||"Document")}: ${a}${f.at?` <span class="mu">· added ${esc(f.at)}${f.by?" by "+esc(f.by):""}</span>`:""}</div>`}).join("");
- const up=role==="lab"?`<h4 style="margin:12px 0 4px">Add a document</h4><div class="row"><div><label>Kind of document</label><select id="sd_k">${DOCK.map(o=>`<option>${o}</option>`).join("")}</select></div><div><label>File (PDF or Word, or a photo). Up to 5 files, 10 MB each.</label><input type="file" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onchange="survDocFiles=[...this.files].slice(0,5)"></div></div><div id="sd_e"></div><button class="btn" id="sd_b" onclick="uploadDocs()">Upload</button><p class="mu">Documents can be added at any time, including an analysis certificate that arrives after the result is recorded. They cannot be removed.</p>`:"";
+ const rows=fs.map((f,fi)=>{let a=esc(f.name);if(f.path){const l=links[li++];a=l?`<a href="${l.url}" target="_blank" rel="noopener">${esc(f.name)}</a>`:esc(f.name)+" (loading… press Refresh if it does not appear)"}return `<div>${esc(f.kind||"Document")}: ${a}${f.at?` <span class="mu">· added ${esc(f.at)}${f.by?" by "+esc(f.by):""}</span>`:""}${who==="prosecutor"?` <a href="#" onclick="delSurvDoc(${fi});return false">remove</a>`:""}</div>`}).join("");
+ const up=role==="lab"?`<h4 style="margin:12px 0 4px">Add a document</h4><div class="row"><div><label>Kind of document</label><select id="sd_k">${DOCK.map(o=>`<option>${o}</option>`).join("")}</select></div><div><label>File (PDF or Word, or a photo). Up to 5 files, 10 MB each.</label><input type="file" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onchange="survDocFiles=[...this.files].slice(0,5)"></div></div><div id="sd_e"></div><button class="btn" id="sd_b" onclick="uploadDocs()">Upload</button><p class="mu">Documents can be added at any time, including an analysis certificate that arrives after the result is recorded. Only the County Public Health Prosecutor can remove a file.</p>`:"";
  return `<div class="card"><h3>Documents and analysis certificates</h3>${rows||'<p class="mu">No documents yet.</p>'}${up}</div>`}
 async function putSurv(x,f,i){if(f.size>10*1024*1024)throw new Error(f.name+" is larger than 10 MB");x.folder=x.folder||crypto.randomUUID();const safe=f.name.replace(/[^A-Za-z0-9._-]/g,"_");const path="surv/"+x.folder+"/"+Date.now()+"-"+i+"-"+safe;const ext=(f.name.split(".").pop()||"").toLowerCase();const ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";const r=await sb.storage.from("evidence").upload(path,f,{contentType:ct});if(r.error)throw r.error;return path}
 async function uploadDocs(){
