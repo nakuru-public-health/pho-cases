@@ -39,7 +39,7 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--ln);padding
 #printarea{display:none}.ndoc{border:1px solid #bbb;padding:14px;background:#fff;color:#111;margin:10px 0;font-size:13px;line-height:1.45}.ndoc h4{text-align:center;margin:10px 0 2px;font-size:15px}.ndoc table{width:100%;border-collapse:collapse;margin-top:8px}.ndoc td,.ndoc th{border:1px solid #888;padding:6px;font-size:12px;text-align:left;vertical-align:top}.dl{display:inline-block;min-width:140px;border-bottom:1px dotted #555}
 @media print{body.pn>*:not(#printarea){display:none!important}body.pn #printarea{display:block;color:#111;background:#fff}body.pn .ndoc{border:0;padding:0;font:12pt/1.4 Arial,sans-serif}}
 @media print{header,nav,#banner,button,.noprint{display:none!important}body{background:#fff}.card{border:0;padding:0}.pic{width:320px!important;height:auto!important}}
-</style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></head><body>
+</style><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0f5c4d"><link rel="icon" href="icon-192.png"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></head><body>
 <header><div><h1>County Public Health Case System</h1><small>Every action follows the legal path, one stage at a time</small></div>
 <div style="display:flex;gap:10px;flex-wrap:wrap"><div><label for="role" style="margin:0">Signed in as</label><select id="role"></select></div><div><label for="sc" style="margin:0">Sub-county</label><select id="sc"></select></div></div>
 <div id="me" style="display:none;text-align:right"></div></header>
@@ -91,27 +91,28 @@ const ROLES={cphp:["County Public Health Officer","legal","county"],prosecutor:[
 let lib=store.get("lib",DEF_LIB),cases=CLOUD?[]:store.get("cases",null),samples=CLOUD?[]:store.get("samples",[]),selS=null,SF={type:"",sub:"",res:"",lab:"",src:"",from:"",to:""},survDocFiles=[],snapS={},realSamples=null,survErr="",survFiles=[],survCache={},tab="cases",sel=null,role="pho",who="pho",scope=SUBS[0];
 if(!cases&&!CLOUD){cases=[{id:"C-001",premises:"Mama Neema Kiosk",sub:"Nakuru East",officer:"J. Otieno",stage:4,vk:"food",hr:false,insp:{date:"2026-11-10",gps:"-1.2676, 36.8108",photos:3,notes:"Food stored on floor, no handwashing station.",auth:true},notice:{type:"Improvement notice",days:7,reasons:"No handwashing facility; food stored on floor.",approved:true},svc:{date:"2026-11-12",how:"Hand delivery",who:"Neema W. (owner)",proof:true},fu:{},dec:null,pf:{},court:null,log:[["2026-11-10","J. Otieno","Case opened"]]},
 {id:"C-002",premises:"Riverside Eatery",sub:"Nakuru West",officer:"A. Kamau",stage:7,vk:"food",hr:false,insp:{date:"2026-09-01",gps:"-1.22, 36.89",photos:4,notes:"Rodent infestation.",auth:true},notice:{type:"Improvement notice",days:7,reasons:"Rodent infestation.",approved:true},svc:{date:"2026-09-03",how:"Hand delivery",who:"Manager",proof:false},fu:{result:"Not complied"},dec:"Escalate",pf:{},court:{date:"2026-10-20",outcome:"Dismissed",reason:"Defective service"},log:[["2026-09-01","A. Kamau","Case opened"]]}];store.set("cases",cases)}
-const save=()=>{if(demo)return;if(!CLOUD){store.set("cases",cases);store.set("samples",samples);store.set("lib",lib);store.set("cfg",cfg);return}cloudSync()};
+const save=()=>{if(demo)return;if(!CLOUD){store.set("cases",cases);store.set("samples",samples);store.set("lib",lib);store.set("cfg",cfg);return}persistDirty();cloudSync()};
 const setBanner=t=>{const e=$("#banner");if(!e)return;e.style.display=t?"":"none";e.textContent=t||""};
 const caseRow=c=>({sub:c.sub,ward:c.ward||null,premises:c.premises,stage:c.stage,updated_at:new Date().toISOString(),data:c});
 async function cloudSync(){
+ if(navigator.onLine===false){persistDirty();netBanner();return}
  if(syncing){again=true;return}syncing=true;
- try{do{again=false;
-  for(const c of cases){const j=JSON.stringify(c);if(snap[c.id]===j)continue;
-   if(snap[c.id]===undefined){const {error}=await sb.from("cases").insert({id:c.id,...caseRow(c)});if(error)throw error}
+ try{await flushBox();do{again=false;
+  for(const c of [...cases]){const j=JSON.stringify(c);if(snap[c.id]===j)continue;if(!(await offCheck("cases",cases,snap,c)))continue;
+   if(snap[c.id]===undefined){let {error}=await sb.from("cases").insert({id:c.id,...caseRow(c)});if(error&&/duplicate key|already exists/i.test(error.message||"")){const u=await sb.from("cases").update(caseRow(c)).eq("id",c.id);error=u.error}if(error)throw error}
    else{const {data,error}=await sb.from("cases").update(caseRow(c)).eq("id",c.id).select("id");if(error)throw error;if(!data||!data.length)throw new Error("you are not allowed to change this case")}
    snap[c.id]=j}
-  for(const x of samples){const j=JSON.stringify(x);if(snapS[x.id]===j)continue;
+  for(const x of [...samples]){const j=JSON.stringify(x);if(snapS[x.id]===j)continue;if(!(await offCheck("samples",samples,snapS,x)))continue;
    const row={sub:x.sub,ward:x.ward||null,sample_type:x.type,status:x.result?"done":"pending",updated_at:new Date().toISOString(),data:x};
-   if(snapS[x.id]===undefined){const {error}=await sb.from("samples").insert({id:x.id,...row});if(error)throw error}
+   if(snapS[x.id]===undefined){let {error}=await sb.from("samples").insert({id:x.id,...row});if(error&&/duplicate key|already exists/i.test(error.message||"")){const u=await sb.from("samples").update(row).eq("id",x.id);error=u.error}if(error)throw error}
    else{const {data,error}=await sb.from("samples").update(row).eq("id",x.id).select("id");if(error)throw error;if(!data||!data.length)throw new Error("you are not allowed to change this sample")}
    snapS[x.id]=j}
   const lj=JSON.stringify(lib);
   if(libSnap&&lj!==libSnap&&(who==="cphp"||who==="prosecutor")){const {error}=await sb.from("settings").upsert({key:"lib",value:lib,updated_at:new Date().toISOString()});if(error)throw error;libSnap=lj}
   const cj=JSON.stringify(cfg);
   if(cfgSnap&&cj!==cfgSnap&&(who==="cphp"||who==="prosecutor")){const {error}=await sb.from("settings").upsert({key:"cfg",value:cfg,updated_at:new Date().toISOString()});if(error)throw error;cfgSnap=cj}
- }while(again);setBanner("")}
- catch(e){setBanner("Could not save to the county database: "+(e.message||e)+". Your last change is on this screen only. Check your connection, then make another change to try again.")}
+ }while(again);persistDirty();netBanner()}
+ catch(e){if(navigator.onLine===false||isNet(e))Object.values(dirtyMem.cases).concat(Object.values(dirtyMem.samples)).forEach(x=>x.off=true);persistDirty();if(navigator.onLine===false||isNet(e))netBanner();else setBanner("Could not save to the county database: "+(e.message||e)+". Your last change is on this screen only. Check your connection, then make another change to try again.")}
  syncing=false}
 async function loadAll(){
  const r=await sb.from("cases").select("data").order("created_at",{ascending:true});if(r.error)throw r.error;
@@ -122,24 +123,39 @@ async function loadAll(){
  const s2=await sb.from("settings").select("value").eq("key","lib").maybeSingle();
  lib=(s2.data&&s2.data.value)||DEF_LIB;libSnap=JSON.stringify(lib);
  const s3=await sb.from("settings").select("value").eq("key","cfg").maybeSingle();cfg=(s3.data&&s3.data.value)||{draftOK:true};cfgSnap=JSON.stringify(cfg);
- if(who==="prosecutor"||who==="cphp"){const al=await sb.from("access_log").select("*").order("at",{ascending:false}).limit(100);accLog=al.error?[]:(al.data||[])}}
-async function refresh(){if(!CLOUD||demo||syncing||tab==="new"||!me)return;try{await loadAll();Object.keys(picCache).forEach(k=>{if(!picCache[k].length)delete picCache[k]});Object.keys(labCache).forEach(k=>{if(!labCache[k].length)delete labCache[k]});Object.keys(survCache).forEach(k=>{if(!survCache[k].length)delete survCache[k]});Object.keys(docCache).forEach(k=>{if(!docCache[k].length)delete docCache[k]});render()}catch(e){setBanner("Could not refresh: "+(e.message||e))}}
+ if(who==="prosecutor"||who==="cphp"){const al=await sb.from("access_log").select("*").order("at",{ascending:false}).limit(100);accLog=al.error?[]:(al.data||[])}
+ await snapSave();await mergeDirty()}
+async function refresh(){if(!CLOUD||demo||syncing||tab==="new"||!me)return;if(navigator.onLine===false){netBanner();return}try{await loadAll();Object.keys(picCache).forEach(k=>{if(!picCache[k].length)delete picCache[k]});Object.keys(labCache).forEach(k=>{if(!labCache[k].length)delete labCache[k]});Object.keys(survCache).forEach(k=>{if(!survCache[k].length)delete survCache[k]});Object.keys(docCache).forEach(k=>{if(!docCache[k].length)delete docCache[k]});render()}catch(e){setBanner("Could not refresh: "+(e.message||e))}}
 function loginView(msg){return `<div class="card" style="max-width:420px;margin:30px auto"><h2>Sign in</h2><p class="mu">Use the email and password issued to you by the County Public Health Office.</p><label>Email</label><input id="li_e" type="email" autocomplete="username"><label>Password</label><input id="li_p" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()"><button class="btn" style="margin-top:12px" onclick="doLogin()">Sign in</button><div id="li_m" class="mu" style="margin-top:8px">${esc(msg||"")}</div></div>`}
-async function doLogin(){const m=$("#li_m");m.textContent="Signing in…";const r=await sb.auth.signInWithPassword({email:$("#li_e").value.trim(),password:$("#li_p").value});if(r.error){m.textContent="Sign-in failed: "+r.error.message;return}await startSession()}
-async function doOut(){await sb.auth.signOut();me=null;demo=false;realCases=null;samples=[];snapS={};selS=null;setBanner("");cases=[];snap={};picCache={};docCache={};$("#me").style.display="none";$("#nav").innerHTML="";$("#app").innerHTML=loginView()}
+async function doLogin(){const m=$("#li_m");if(navigator.onLine===false){m.textContent="You are offline. Sign in once while connected. After that the app works without a connection.";return}m.textContent="Signing in…";const r=await sb.auth.signInWithPassword({email:$("#li_e").value.trim(),password:$("#li_p").value});if(r.error){m.textContent="Sign-in failed: "+r.error.message;return}await startSession()}
+async function doOut(){const pn=pendingN();if(pn&&!confirm(pn+" change"+(pn===1?" has":"s have")+" not been sent to the county database yet. Signing out will delete them from this phone. Sign out anyway?"))return;
+ if(me&&idbOK){try{for(const k of await IDB.keys())if(String(k).includes(me.id))await IDB.del(k)}catch(e){}}dirtyMem={cases:{},samples:{}};dirtyLoaded=false;box=[];offConf=[];localUrl={};
+ await sb.auth.signOut();me=null;demo=false;realCases=null;samples=[];snapS={};selS=null;setBanner("");cases=[];snap={};picCache={};docCache={};$("#me").style.display="none";$("#nav").innerHTML="";$("#app").innerHTML=loginView()}
 async function startSession(){
- const g=await sb.auth.getSession();const session=g.data&&g.data.session;
- if(!session){$("#nav").innerHTML="";$("#app").innerHTML=loginView();return}
- const p=await sb.from("profiles").select("*").eq("id",session.user.id).maybeSingle();
- if(!p.data){await sb.auth.signOut();$("#app").innerHTML=loginView("Your account has no role yet. Ask the County Public Health Office to set it up.");return}
- me=p.data;if(!ROLES[me.role]){$("#app").innerHTML=loginView("Your account has an unknown role.");return}
+ let session=null,offline=false;
+ try{const g=await sb.auth.getSession();session=g.data&&g.data.session}catch(e){}
+ if(!session&&navigator.onLine===false){const k=Object.keys(localStorage).find(k=>/^sb-.*-auth-token$/.test(k));if(k){try{const j=JSON.parse(localStorage.getItem(k));if(j&&j.user&&j.user.id){session={user:{id:j.user.id}};offline=true}}catch(e){}}}
+ if(!session){$("#nav").innerHTML="";$("#app").innerHTML=loginView(navigator.onLine===false?"You are offline. Sign in once while connected. After that the app works without a connection.":"");return}
+ let prof=null,pErr=null;
+ if(!offline){try{const p=await sb.from("profiles").select("*").eq("id",session.user.id).maybeSingle();prof=p.data;pErr=p.error}catch(e){pErr=e}
+  if(!prof&&!pErr){await sb.auth.signOut();$("#app").innerHTML=loginView("Your account has no role yet. Ask the County Public Health Office to set it up.");return}}
+ if(prof){try{await IDB.set("me:"+session.user.id,prof)}catch(e){}}
+ else{try{prof=await IDB.get("me:"+session.user.id)}catch(e){}
+  if(!prof){$("#nav").innerHTML="";$("#app").innerHTML=loginView("You are offline, or the county database cannot be reached, and this phone has no saved data for your account. Connect once and sign in.");return}offline=true}
+ me=prof;if(!ROLES[me.role]){$("#app").innerHTML=loginView("Your account has an unknown role.");return}
  who=me.role;role=ROLES[who][1];scope=ROLES[who][2]==="county"?"All":me.sub_county;
- try{await loadAll()}catch(e){setBanner("Could not load records: "+(e.message||e))}
+ await loadBox();let loaded=false,lerr="";
+ if(!offline){try{await loadAll();loaded=true}catch(e){lerr=e.message||String(e)}}
+ if(!loaded){const ok=await loadCache();
+  if(!ok)setBanner("Could not load records"+(lerr?": "+lerr:"")+". Connect to the internet, then press Refresh.");
+  else if(navigator.onLine===false||offline)netBanner();
+  else setBanner("Could not reach the county database ("+lerr+"). Showing the last copy saved on this phone.")}
+ else netBanner();
  const m=$("#me");m.style.display="";m.innerHTML=`<b>${esc(me.full_name)}</b><div class="mu">${esc(ROLES[who][0])}${me.sub_county?" · "+esc(me.sub_county):""}</div><button class="btn alt" onclick="refresh()">Refresh</button> <button class="btn alt" onclick="doOut()">Sign out</button>`;
  tab=who==="lab"?"surv":ROLES[who][2]==="county"?"ov":(role==="sup"&&inboxN()?"inbox":"cases");sel=null;sync();render()}
 function newId(){if(!CLOUD)return"C-"+String(cases.length+1).padStart(3,"0");return"C-"+today().replace(/-/g,"").slice(2)+"-"+Math.random().toString(36).slice(2,6).toUpperCase()}
 function picsFor(c){if(c.demo)return[];if(!CLOUD)return getPics(c.id);if(c.insp.pp&&c.insp.pp.length&&picCache[c.id]===undefined){picCache[c.id]=[];loadPics(c)}return picCache[c.id]||[]}
-async function loadPics(c){try{const r=await sb.storage.from("evidence").createSignedUrls(c.insp.pp,3600);if(r.error)throw r.error;picCache[c.id]=r.data.map((x,i)=>({d:x.signedUrl,t:(c.insp.pt||[])[i]||""}))}catch(e){picCache[c.id]=[]}if(sel===c.id&&tab==="cases")render()}
+async function loadPics(c){try{const r=await sUrls(c.insp.pp,3600);if(r.error)throw r.error;picCache[c.id]=r.data.map((x,i)=>({d:x.signedUrl,t:(c.insp.pt||[])[i]||""}))}catch(e){picCache[c.id]=[]}if(sel===c.id&&tab==="cases")render()}
 
 const L=k=>lib.find(x=>x.k===k)||lib[0];
 const meStr=()=>ROLES[who][0]+(CLOUD&&me?" ("+me.full_name+")":"");
@@ -161,14 +177,14 @@ async function logDel(kind,id,reason,snapshot){
  if(realDb(snapshot)){const r=await sb.from("deletion_log").insert({by_name:row.by_name,kind,record_id:id,reason,snapshot});if(r.error)throw new Error("deletion log: "+r.error.message+". Run add-delete-rights.txt in Supabase first.")}
  delLog.unshift(row);if(!CLOUD)store.set("dellog",delLog)}
 async function rmFiles(ps){if(!ps.length)return;const r=await sb.storage.from("evidence").remove(ps);if(r.error)alert("The record was deleted but some files could not be removed: "+r.error.message)}
-async function delCase(){const c=cases.find(x=>x.id===sel);if(!c||who!=="prosecutor"||!c.wd||!c.dok||c.hold||holdOf(c,"C")||!retOK(c,"C"))return;
+async function delCase(){if(!needNet())return;const c=cases.find(x=>x.id===sel);if(!c||who!=="prosecutor"||!c.wd||!c.dok||c.hold||holdOf(c,"C")||!retOK(c,"C"))return;
  const why=await askWhy("case "+c.id+" ("+c.premises+")");if(!why)return;
  if(!confirm("Delete case "+c.id+", with its photos and documents, permanently?"))return;
  try{await logDel("Case",c.id,why,c);
   if(realDb(c)){const r=await sb.from("cases").delete().eq("id",c.id).select("id");if(r.error)throw r.error;if(!r.data||!r.data.length)throw new Error("not allowed. Run add-delete-rights.txt in Supabase first");await rmFiles(filePaths(c))}
   cases=cases.filter(x=>x.id!==c.id);delete snap[c.id];delete picCache[c.id];delete docCache[c.id];sel=null;if(!CLOUD)save();render()}
  catch(e){alert("Could not delete: "+(e.message||e))}}
-async function delSample(){const x=samples.find(y=>y.id===selS);if(!x||who!=="prosecutor"||!x.wd||!x.dok||x.hold||!retOK(x,"S"))return;
+async function delSample(){if(!needNet())return;const x=samples.find(y=>y.id===selS);if(!x||who!=="prosecutor"||!x.wd||!x.dok||x.hold||!retOK(x,"S"))return;
  const why=await askWhy("sample "+x.ref);if(!why)return;if(!confirm("Delete sample "+x.ref+" and its documents permanently?"))return;
  try{await logDel("Sample",x.id,why,x);
   if(realDb(x)){const r=await sb.from("samples").delete().eq("id",x.id).select("id");if(r.error)throw r.error;if(!r.data||!r.data.length)throw new Error("not allowed. Run add-delete-rights.txt in Supabase first");await rmFiles(filePaths(x))}
@@ -402,10 +418,76 @@ function courtView(){
  const comp=prep.map(c=>{const na=c.route==="direct"?[1,2,3]:[],tot=PRE.length-1-na.filter(i=>i!==5).length;const done=PRE.filter((p,i)=>i!==5&&!na.includes(i)&&(c.pf||{})[i]).length;return {c,done,tot}});
  const sv=cs.filter(c=>c.svc&&c.notice&&c.insp.date&&inR(c.svc.date)).map(c=>dayDiff(c.insp.date,c.svc.date)).filter(n=>n>=0),avg=sv.length?Math.round(sv.reduce((a,b)=>a+b,0)/sv.length):null;
  return `<div class="card" style="overflow-x:auto"><h3>Speed, prosecution files and court</h3><p>Average days from inspection to notice served: <b>${avg==null?"-":avg}</b>. Court: <b>${won}</b> convicted, <b>${lost}</b> dismissed or withdrawn.</p>${comp.length?`<table><tr><th>Prosecution file in preparation</th><th>Items complete</th></tr>${comp.slice(0,15).map(x=>`<tr style="cursor:pointer" onclick="tab='cases';sel='${x.c.id}';render()"><td>${esc(x.c.premises)}<div class="mu">${x.c.id} · ${esc(x.c.sub)}</div></td><td>${x.done} of ${x.tot} ${x.done<x.tot?"":'<span class="tag g">Complete</span>'}</td></tr>`).join("")}</table>`:'<p class="mu">No prosecution files are in preparation.</p>'}${lost?`<table><tr><th>Why cases were lost or withdrawn</th><th>Cases</th></tr>${Object.entries(fail).map(([r,n])=>`<tr><td>${esc(r)}</td><td>${n}</td></tr>`).join("")}</table>`:""}</div>`}
+
+/* ---- offline support: local copy of the officer's data, a queue of changes and files ---- */
+const idbOK=typeof indexedDB!=="undefined";
+const IDB={db:null,
+ open(){return this.db||(this.db=new Promise((res,rej)=>{const r=indexedDB.open("pho",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}))},
+ async get(k){const d=await this.open();return new Promise((res,rej)=>{const q=d.transaction("kv").objectStore("kv").get(k);q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})},
+ async set(k,v){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction("kv","readwrite");t.objectStore("kv").put(v,k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)})},
+ async del(k){const d=await this.open();return new Promise((res,rej)=>{const t=d.transaction("kv","readwrite");t.objectStore("kv").delete(k);t.oncomplete=()=>res();t.onerror=()=>rej(t.error)})},
+ async keys(){const d=await this.open();return new Promise((res,rej)=>{const q=d.transaction("kv").objectStore("kv").getAllKeys();q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)})}};
+let box=[],localUrl={},dirtyMem={cases:{},samples:{}},dirtyLoaded=false,offConf=[];
+const isNet=e=>/failed to fetch|networkerror|network request failed|load failed|fetch failed/i.test(String((e&&e.message)||e||""));
+const pendingN=()=>Object.keys(dirtyMem.cases).length+Object.keys(dirtyMem.samples).length+box.length;
+function needNet(){if(navigator.onLine===false){alert("You are offline. This action needs a connection.");return false}return true}
+function netBanner(){if(!CLOUD||!me||demo)return;const n=pendingN();
+ if(navigator.onLine===false)setBanner("You are offline. "+(n?n+" change"+(n===1?"":"s")+" saved on this phone will be sent when you are back online.":"You can keep working. Changes are saved on this phone and sent when you are back online."));
+ else setBanner(n?n+" change"+(n===1?"":"s")+" waiting to be sent to the county database.":"")}
+async function offCheck(kind,list,sn,o){const e=dirtyMem[kind][o.id];if(!e||!e.off||e.base===null)return true;
+ const r=await sb.from(kind).select("data").eq("id",o.id).maybeSingle();if(r.error)throw r.error;
+ const sv=r.data?JSON.stringify(r.data.data):null;
+ if(sv===e.base||sv===JSON.stringify(o)){e.off=false;return true}
+ offConf.push({kind,id:o.id,local:JSON.parse(JSON.stringify(o)),at:nowIso()});delete dirtyMem[kind][o.id];
+ const i=list.findIndex(x=>x.id===o.id);if(sv===null){if(i>=0)list.splice(i,1);delete sn[o.id]}else if(i>=0){list[i]=r.data.data;sn[o.id]=sv}
+ try{IDB.set("conf:"+me.id,offConf)}catch(e){}return false}
+function persistDirty(){if(!CLOUD||demo||!me||!idbOK)return;
+ for(const [k,list,sn] of [["cases",cases,snap],["samples",samples,snapS]]){const d=dirtyMem[k];
+  list.forEach(o=>{const j=JSON.stringify(o);if(sn[o.id]===j){delete d[o.id];return}
+   d[o.id]={base:d[o.id]?d[o.id].base:(sn[o.id]===undefined?null:sn[o.id]),local:o,off:!!(d[o.id]&&d[o.id].off)||navigator.onLine===false}})}
+ IDB.set("dirty:"+me.id,dirtyMem).catch(()=>{})}
+async function snapSave(){if(!idbOK)return;try{await IDB.set("snap:"+me.id,{cases,samples,lib,cfg,at:nowIso()})}catch(e){}}
+async function mergeDirty(){if(!me||!idbOK)return;
+ try{if(!dirtyLoaded){dirtyMem=(await IDB.get("dirty:"+me.id))||{cases:{},samples:{}};offConf=(await IDB.get("conf:"+me.id))||[];dirtyLoaded=true}}catch(e){}
+ for(const [k,list] of [["cases",cases],["samples",samples]]){const d=dirtyMem[k];
+  for(const id of Object.keys(d)){const e=d[id],i=list.findIndex(x=>x.id===id),sv=i>=0?JSON.stringify(list[i]):null;
+   if(sv===JSON.stringify(e.local)){delete d[id];continue}
+   if(sv===e.base){if(i>=0)list[i]=e.local;else list.push(e.local)}
+   else{offConf.push({kind:k,id,local:e.local,at:nowIso()});delete d[id]}}}
+ try{await IDB.set("dirty:"+me.id,dirtyMem);await IDB.set("conf:"+me.id,offConf)}catch(e){}}
+async function loadCache(){let s;try{s=await IDB.get("snap:"+me.id)}catch(e){}
+ if(!s)return false;
+ cases=s.cases||[];samples=s.samples||[];lib=s.lib||DEF_LIB;cfg=s.cfg||{draftOK:true};
+ snap={};cases.forEach(c=>snap[c.id]=JSON.stringify(c));snapS={};samples.forEach(x=>snapS[x.id]=JSON.stringify(x));
+ libSnap=JSON.stringify(lib);cfgSnap=JSON.stringify(cfg);survErr="";await mergeDirty();return true}
+async function loadBox(){box=[];if(!idbOK)return;try{const ks=(await IDB.keys()).filter(k=>String(k).startsWith("box:"+me.id+":"));
+ for(const k of ks){const r=await IDB.get(k);if(r&&r.blob){box.push(r.path);try{localUrl[r.path]=URL.createObjectURL(r.blob)}catch(e){}}}}catch(e){}}
+async function upl(path,blob,o){
+ if(navigator.onLine!==false){try{const r=await sb.storage.from("evidence").upload(path,blob,o);if(!r.error||!isNet(r.error))return r}catch(e){if(!isNet(e))throw e}}
+ if(!idbOK)return{data:null,error:{message:"You are offline and this device cannot keep files for later"}};
+ await IDB.set("box:"+me.id+":"+path,{path,ct:(o&&o.contentType)||"application/octet-stream",blob});
+ if(!box.includes(path))box.push(path);try{localUrl[path]=URL.createObjectURL(blob)}catch(e){}
+ return{data:{path},error:null}}
+async function flushBox(){for(const path of [...box]){const r=await IDB.get("box:"+me.id+":"+path);
+  if(!r){box=box.filter(x=>x!==path);continue}
+  const u=await sb.storage.from("evidence").upload(r.path,r.blob,{contentType:r.ct});
+  if(u.error&&!/already exists|duplicate/i.test(u.error.message||""))throw u.error;
+  await IDB.del("box:"+me.id+":"+path);box=box.filter(x=>x!==path)}}
+async function sUrls(ps,t){
+ if(ps.length&&ps.every(p=>localUrl[p]))return{data:ps.map(p=>({path:p,signedUrl:localUrl[p]})),error:null};
+ let r;try{r=await sb.storage.from("evidence").createSignedUrls(ps,t)}catch(e){r={data:null,error:e}}
+ if(r.error){if(ps.some(p=>localUrl[p]))return{data:ps.map(p=>({path:p,signedUrl:localUrl[p]||null})),error:null};return r}
+ r.data=r.data.map((x,i)=>localUrl[ps[i]]?{...x,signedUrl:localUrl[ps[i]]}:x);return r}
+function dlConf(i){const x=offConf[i];const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(x.local,null,2)],{type:"application/json"}));a.download=(x.kind==="cases"?"case-":"sample-")+x.id+"-my-offline-version.json";document.body.appendChild(a);a.click();a.remove()}
+function dropConf(i){offConf.splice(i,1);if(me)IDB.set("conf:"+me.id,offConf).catch(()=>{});render()}
+function confView(){if(!offConf.length)return"";return `<div class="gate"><b>Some changes made offline could not be applied</b><p>Another officer changed the same record while you were offline, so your version was not saved over theirs. Download your version, compare it with the current record, and enter anything missing again.</p>${offConf.map((x,i)=>`<div style="margin:6px 0">${x.kind==="cases"?"Case":"Sample"} ${esc(x.id)} (${esc(x.local.premises||x.local.ref||"")}) <button class="btn alt" onclick="dlConf(${i})">Download my version</button> <button class="btn alt" onclick="dropConf(${i})">Discard</button></div>`).join("")}</div>`}
+window.addEventListener("online",()=>{if(!me||demo)return;netBanner();cloudSync().then(()=>refresh())});
+window.addEventListener("offline",()=>netBanner());
+setInterval(()=>{if(me&&!demo&&CLOUD&&navigator.onLine!==false&&pendingN()&&!syncing)cloudSync()},60000);
 function render(){
  $("#nav").innerHTML=[...(!CLOUD||ROLES[who][2]==="county"?[["ov","County overview"],["lab","Lab queue"]]:[]),["cases","Cases"],...(who==="lab"?[]:[["inbox","Inbox"+(inboxN()?" ("+inboxN()+")":"")],["new","New inspection"]]),["surv","Surveillance"],["lib","Legal library"],["rep","Activity and evidence"],["dash","Dashboard"],["imp","Impact"],["aud","Audit trail"]].map(([k,n])=>`<button class="${tab===k?"on":""}" onclick="tab='${k}';sel=null;selS=null;render();refresh()">${n}</button>`).join("");
  if(tab!=="new")tmpPh=[];
- const f={imp:impactView,inbox:inboxView,cases:sel?detail:list,new:newCase,lib:library,dash:dash,rep:reportsView,ov:ovView,lab:labView,surv:survView,aud:auditView}[tab];$("#app").innerHTML=f();if(tab==="new")drawPh();}
+ const f={imp:impactView,inbox:inboxView,cases:sel?detail:list,new:newCase,lib:library,dash:dash,rep:reportsView,ov:ovView,lab:labView,surv:survView,aud:auditView}[tab];$("#app").innerHTML=(tab==="new"?"":confView())+f();if(tab==="new")drawPh();}
 function list(){
  const q=vis().map(c=>`<div class="item" onclick="sel='${c.id}';render()"><div><b>${esc(c.premises)}</b><div class="mu">${c.id} · ${esc(c.sub)} · ${c.vk?esc(L(c.vk).name):"Finding not yet confirmed"}</div></div><div>${c.src==="lab"?'<span class="tag">Lab sample</span> ':''}${overdue(c)?'<span class="tag r">Overdue</span> ':''}${c.wd?'<span class="tag r">Withdrawn</span> ':''}${c.hr?'<span class="tag a">High risk</span> ':''}<span class="tag">${c.court?c.court.outcome:STAGES[c.stage]}</span></div></div>`).join("");
  const tg=role==="legal"?`<label><input type="checkbox" ${showWd?"checked":""} onchange="showWd=this.checked;render()"> Show withdrawn records</label>`:"";
@@ -434,7 +516,7 @@ async function mk(){
  if(m.length){$("#err").innerHTML=gate(m);return}
  const c={id:newId(),premises:v("n_p"),sub:v("n_s"),ward:v("n_w"),officer:v("n_o"),stage:1,vk:null,hr:false,insp:{date:v("n_d"),photos:tmpPh.length,pt:tmpPh.map(p=>p.t),notes:v("n_n"),auth:true},notice:null,svc:null,fu:{},dec:null,pf:{},court:null,log:[]};
  if(CLOUD){const bt=$("#sv");if(bt)bt.disabled=true;$("#err").innerHTML='<p class="mu">Saving photos and record…</p>';
-  try{c.insp.folder=crypto.randomUUID();c.insp.pp=[];for(let i=0;i<tmpPh.length;i++){const b=await (await fetch(tmpPh[i].d)).blob();const path=c.insp.folder+"/"+(i+1)+".jpg";const r=await sb.storage.from("evidence").upload(path,b,{contentType:"image/jpeg"});if(r.error)throw r.error;c.insp.pp.push(path)}}
+  try{c.insp.folder=crypto.randomUUID();c.insp.pp=[];for(let i=0;i<tmpPh.length;i++){const b=await (await fetch(tmpPh[i].d)).blob();const path=c.insp.folder+"/"+(i+1)+".jpg";const r=await upl(path,b,{contentType:"image/jpeg"});if(r.error)throw r.error;c.insp.pp.push(path)}}
   catch(e){if(bt)bt.disabled=false;$("#err").innerHTML=gate(["Photos could not be uploaded: "+(e.message||e)+". Check your connection and save again."]);return}}
  else if(!putPics(c.id,tmpPh)){$("#err").innerHTML=gate(["Photos could not be saved on this device. Remove some photos or free up storage, then save again."]);return}
  cases.push(c);tmpPh=[];audit(c,"Case opened, inspection locked");tab="cases";sel=c.id;render()}
@@ -547,12 +629,12 @@ async function addDocs(c,files,kind){c.docs=c.docs||[];const by=CLOUD&&me?me.ful
    if(/^image\//.test(f.type)){blob=await (await fetch(await shrink(f,2000))).blob();ct="image/jpeg";nm=f.name.replace(/\.[^.]+$/,"")+".jpg"}
    else ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";
    const folder=c.docFolder||(c.docFolder=crypto.randomUUID()),path="cases/"+folder+"/"+Date.now()+"-"+i+"-"+nm.replace(/[^A-Za-z0-9._-]/g,"_");
-   const r=await sb.storage.from("evidence").upload(path,blob,{contentType:ct});if(r.error)throw r.error;add.push({path,name:nm,kind,by,at:today(),sha:await shaOf(blob),up:nowIso()})}
+   const r=await upl(path,blob,{contentType:ct});if(r.error)throw r.error;add.push({path,name:nm,kind,by,at:today(),sha:await shaOf(blob),up:nowIso()})}
   else add.push({name:f.name,kind,by,at:today()})}}
  catch(e){return e.message||String(e)}
  c.docs.push(...add);delete docCache[c.id];audit(c,kind+" added: "+add.map(a=>a.name).join(", "));return""}
 function docLinks(c){if(!CLOUD||c.demo||!(c.docs||[]).some(d=>d.path))return[];if(docCache[c.id]===undefined){docCache[c.id]=[];loadDocs(c)}return docCache[c.id]}
-async function loadDocs(c){try{const ps=c.docs.filter(d=>d.path);const r=await sb.storage.from("evidence").createSignedUrls(ps.map(d=>d.path),3600);if(r.error)throw r.error;docCache[c.id]=r.data.map((x,i)=>({name:ps[i].name,url:x.signedUrl}))}catch(e){docCache[c.id]=[]}if(sel===c.id&&tab==="cases")render()}
+async function loadDocs(c){try{const ps=c.docs.filter(d=>d.path);const r=await sUrls(ps.map(d=>d.path),3600);if(r.error)throw r.error;docCache[c.id]=r.data.map((x,i)=>({name:ps[i].name,url:x.signedUrl}))}catch(e){docCache[c.id]=[]}if(sel===c.id&&tab==="cases")render()}
 function docCard(c){
  const ds=c.docs||[],links=docLinks(c);let li=0;
  const rows=ds.map((d,di)=>{let a=esc(d.name);if(d.path){const l=links[li++];a=l?`<a href="${l.url}" target="_blank" rel="noopener" onclick="logAccess('${c.id}','${esc(d.name).replace(/'/g,"")}','opened')">${esc(d.name)}</a>`:esc(d.name)+" (loading… press Refresh if it does not appear)"}else if(CLOUD&&!c.demo)a=esc(d.name);if(d.wd)a=(role==="legal"?"<s>"+a+"</s>":"<s>"+esc(d.name)+"</s>")+' <span class="tag r">Withdrawn: '+esc(d.wd.reason)+"</span>";return `<div>${esc(d.kind)}: ${a} <span class="mu">· added ${esc(d.at||"")}${d.by?" by "+esc(d.by):""}</span>${fpr(d)}${role==="legal"?` <a href="#" onclick="wdDoc(${di});return false">${d.wd?"restore":"withdraw"}</a>`:""}</div>`}).join("");
@@ -695,7 +777,7 @@ async function mkLab(){
  if(m.length){$("#err").innerHTML=gate(m);return}
  const c={id:newId(),premises:v("n_p"),sub:v("n_s"),ward:v("n_w"),officer:v("n_o"),stage:1,vk:null,hr:false,src:"lab",insp:{date:v("n_d"),photos:tmpPh.length,pt:tmpPh.map(p=>p.t),notes:v("n_n"),auth:true},sample:{sent:true,ref:v("n_sr"),at:v("n_d")},notice:null,svc:null,fu:{},dec:null,pf:{},court:null,log:[]};
  if(CLOUD){const bt=$("#sv");if(bt)bt.disabled=true;$("#err").innerHTML='<p class="mu">Saving the record…</p>';
-  try{c.insp.folder=crypto.randomUUID();c.insp.pp=[];for(let i=0;i<tmpPh.length;i++){const b=await (await fetch(tmpPh[i].d)).blob();const path=c.insp.folder+"/"+(i+1)+".jpg";const r=await sb.storage.from("evidence").upload(path,b,{contentType:"image/jpeg"});if(r.error)throw r.error;c.insp.pp.push(path)}}
+  try{c.insp.folder=crypto.randomUUID();c.insp.pp=[];for(let i=0;i<tmpPh.length;i++){const b=await (await fetch(tmpPh[i].d)).blob();const path=c.insp.folder+"/"+(i+1)+".jpg";const r=await upl(path,b,{contentType:"image/jpeg"});if(r.error)throw r.error;c.insp.pp.push(path)}}
   catch(e){if(bt)bt.disabled=false;$("#err").innerHTML=gate(["Photos could not be uploaded: "+(e.message||e)+". Check your connection and save again."]);return}}
  else if(tmpPh.length&&!putPics(c.id,tmpPh)){$("#err").innerHTML=gate(["Photos could not be saved on this device."]);return}
  cases.push(c);tmpPh=[];audit(c,"Sample record opened by the laboratory");tab="cases";sel=c.id;render()}
@@ -708,7 +790,7 @@ function labOpts(){const a=[...LABS.filter(x=>x!=="Other laboratory")];samples.f
 function allF(x){return[...((x.res&&x.res.files)||[]).map(f=>({...f,kind:"Analysis certificate or result"})),...(x.docs||[])]}
 function survRows(){return samples.filter(x=>(scope==="All"||x.sub===scope)&&(showWd||!x.wd)&&(!SF.type||x.type===SF.type)&&(!SF.sub||x.sub===SF.sub)&&(!SF.res||(SF.res==="Awaiting result"?!x.result:x.result===SF.res))&&(!SF.lab||x.sentTo===SF.lab)&&(!SF.src||(x.source+" "+(x.ward||"")).toLowerCase().includes(SF.src.toLowerCase()))&&(!SF.from||x.date>=SF.from)&&(!SF.to||x.date<=SF.to))}
 function survLinks(x){if(!CLOUD||x.demo||!allF(x).some(f=>f.path))return[];if(survCache[x.id]===undefined){survCache[x.id]=[];loadSurv(x)}return survCache[x.id]}
-async function loadSurv(x){try{const ps=allF(x).filter(f=>f.path);const r=await sb.storage.from("evidence").createSignedUrls(ps.map(f=>f.path),3600);if(r.error)throw r.error;survCache[x.id]=r.data.map((y,i)=>({name:ps[i].name,kind:ps[i].kind,url:y.signedUrl}))}catch(e){survCache[x.id]=[]}if(selS===x.id&&tab==="surv")render()}
+async function loadSurv(x){try{const ps=allF(x).filter(f=>f.path);const r=await sUrls(ps.map(f=>f.path),3600);if(r.error)throw r.error;survCache[x.id]=r.data.map((y,i)=>({name:ps[i].name,kind:ps[i].kind,url:y.signedUrl}))}catch(e){survCache[x.id]=[]}if(selS===x.id&&tab==="surv")render()}
 function survView(){
  if(selS==="new")return survNew();
  if(selS)return survDetail(samples.find(x=>x.id===selS));
@@ -761,7 +843,7 @@ function docsCard(x){
  const rows=fs.map((f,fi)=>{let a=esc(f.name);if(f.path){const l=links[li++];a=l?`<a href="${l.url}" target="_blank" rel="noopener" onclick="logAccess('${x.id}','${esc(f.name).replace(/'/g,"")}','opened')">${esc(f.name)}</a>`:esc(f.name)+" (loading… press Refresh if it does not appear)"}if(f.wd)a=(role==="legal"?"<s>"+a+"</s>":"<s>"+esc(f.name)+"</s>")+' <span class="tag r">Withdrawn: '+esc(f.wd.reason)+"</span>";return `<div>${esc(f.kind||"Document")}: ${a}${f.at?` <span class="mu">· added ${esc(f.at)}${f.by?" by "+esc(f.by):""}</span>`:""}${fpr(f)}${role==="legal"?` <a href="#" onclick="wdSurvDoc(${fi});return false">${f.wd?"restore":"withdraw"}</a>`:""}</div>`}).join("");
  const up=role==="lab"?`<h4 style="margin:12px 0 4px">Add a document</h4><div class="row"><div><label>Kind of document</label><select id="sd_k">${DOCK.map(o=>`<option>${o}</option>`).join("")}</select></div><div><label>File (PDF or Word, or a photo). Up to 5 files, 10 MB each.</label><input type="file" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onchange="survDocFiles=[...this.files].slice(0,5)"></div></div><div id="sd_e"></div><button class="btn" id="sd_b" onclick="uploadDocs()">Upload</button><p class="mu">Documents can be added at any time, including an analysis certificate that arrives after the result is recorded. A file can be withdrawn, with a reason, by the County PHO or Prosecutor. It stays on record.</p>`:"";
  return `<div class="card"><h3>Documents and analysis certificates</h3>${rows||'<p class="mu">No documents yet.</p>'}${up}</div>`}
-async function putSurv(x,f,i){if(f.size>10*1024*1024)throw new Error(f.name+" is larger than 10 MB");x.folder=x.folder||crypto.randomUUID();const safe=f.name.replace(/[^A-Za-z0-9._-]/g,"_");const path="surv/"+x.folder+"/"+Date.now()+"-"+i+"-"+safe;const ext=(f.name.split(".").pop()||"").toLowerCase();const ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";const r=await sb.storage.from("evidence").upload(path,f,{contentType:ct});if(r.error)throw r.error;shaMap[path]=await shaOf(f);return path}
+async function putSurv(x,f,i){if(f.size>10*1024*1024)throw new Error(f.name+" is larger than 10 MB");x.folder=x.folder||crypto.randomUUID();const safe=f.name.replace(/[^A-Za-z0-9._-]/g,"_");const path="surv/"+x.folder+"/"+Date.now()+"-"+i+"-"+safe;const ext=(f.name.split(".").pop()||"").toLowerCase();const ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";const r=await upl(path,f,{contentType:ct});if(r.error)throw r.error;shaMap[path]=await shaOf(f);return path}
 async function uploadDocs(){
  const x=samples.find(y=>y.id===selS),k=$("#sd_k").value;
  if(!survDocFiles.length){$("#sd_e").innerHTML=gate(["Choose a file first"]);return}
@@ -777,7 +859,7 @@ async function saveSurvRes(){
  const rec={received:v("sr_r"),tested:v("sr_t"),result:v("sr_res"),findings:v("sr_n"),analyst:v("sr_a"),cert:v("sr_c"),files:[],by:(CLOUD&&me?me.full_name:ROLES[who][0]),at:today()};
  if(survFiles.length){
   if(CLOUD){const b=$("#sr_b");b.disabled=true;
-   try{x.folder=x.folder||crypto.randomUUID();for(const f of survFiles){if(f.size>10*1024*1024)throw new Error(f.name+" is larger than 10 MB");const safe=f.name.replace(/[^A-Za-z0-9._-]/g,"_");const path="surv/"+x.folder+"/"+Date.now()+"-"+rec.files.length+"-"+safe;const ext=(f.name.split(".").pop()||"").toLowerCase();const ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";const r=await sb.storage.from("evidence").upload(path,f,{contentType:ct});if(r.error)throw r.error;rec.files.push({path,name:f.name,sha:await shaOf(f)})}}
+   try{x.folder=x.folder||crypto.randomUUID();for(const f of survFiles){if(f.size>10*1024*1024)throw new Error(f.name+" is larger than 10 MB");const safe=f.name.replace(/[^A-Za-z0-9._-]/g,"_");const path="surv/"+x.folder+"/"+Date.now()+"-"+rec.files.length+"-"+safe;const ext=(f.name.split(".").pop()||"").toLowerCase();const ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";const r=await upl(path,f,{contentType:ct});if(r.error)throw r.error;rec.files.push({path,name:f.name,sha:await shaOf(f)})}}
    catch(e){b.disabled=false;$("#sr_e").innerHTML=gate(["A document could not be uploaded: "+(e.message||e)+". Check your connection and try again."]);return}}
   else survFiles.forEach(f=>rec.files.push({name:f.name}))}
  x.res=rec;x.result=rec.result;mkAct(x);survFiles=[];x.log.push([today(),ROLES[who][0]+(CLOUD&&me?" ("+me.full_name+")":""),"Result recorded: "+rec.result]);save();render()}
@@ -792,14 +874,14 @@ function demoSamples(){const D=n=>addDays(today(),-n);
  const mk=(id,type,src,sub,ward,ago,res,x)=>({id,type,source:src,sub,ward,date:D(ago),ref:"DEMO-"+id.slice(-2),purpose:"Routine surveillance",by:"Sample Officer",tests:"Standard panel",notes:"",result:res,res:res?{received:D(ago-1),tested:"County Food Laboratory",result:res,findings:"Sample result for demonstration.",analyst:"Sample Analyst",cert:"DEMO/"+id.slice(-2),files:[],by:"Sample Analyst",at:D(Math.max(ago-3,0))}:null,demo:true,log:[[D(ago),"Sample","Sample registered"]],...x});
  return[mk("D-01","Milk","Roadside vendor","Gilgil","Gilgil",12,"Unsatisfactory",{}),mk("D-02","Milk","Dairy cooperative","Molo","Elburgon",9,"Satisfactory",{}),mk("D-03","Water","Borehole at market","Naivasha","Mai Mahiu",15,"Unsatisfactory",{purpose:"Complaint"}),mk("D-04","Water","Kiosk water vendor","Nakuru East","Biashara",6,"Satisfactory",{}),mk("D-05","Flour","Wholesale shop","Nakuru West","Rhoda",20,"Satisfactory",{purpose:"Market survey"}),mk("D-06","Flour","Posho mill","Rongai","Solai",4,null,{}),mk("D-07","Vegetables","Open-air market","Njoro","Lare",11,"Not conclusive",{}),mk("D-08","Vegetables","Roadside stall","Bahati","Bahati",3,null,{}),mk("D-09","Cooking oil","Retail shop","Subukia","Subukia",24,"Satisfactory",{purpose:"Market survey"}),mk("D-10","Meat","Butchery","Kuresoi North","Sirikwa",7,"Unsatisfactory",{purpose:"Complaint"})]}
 function labLinks(c){if(!CLOUD||!(c.lab&&c.lab.files&&c.lab.files.some(f=>f.path)))return[];if(labCache[c.id]===undefined){labCache[c.id]=[];loadLab(c)}return labCache[c.id]}
-async function loadLab(c){try{const ps=c.lab.files.filter(f=>f.path);const r=await sb.storage.from("evidence").createSignedUrls(ps.map(f=>f.path),3600);if(r.error)throw r.error;labCache[c.id]=r.data.map((x,i)=>({name:ps[i].name,url:x.signedUrl}))}catch(e){labCache[c.id]=[]}if(sel===c.id&&tab==="cases")render()}
+async function loadLab(c){try{const ps=c.lab.files.filter(f=>f.path);const r=await sUrls(ps.map(f=>f.path),3600);if(r.error)throw r.error;labCache[c.id]=r.data.map((x,i)=>({name:ps[i].name,url:x.signedUrl}))}catch(e){labCache[c.id]=[]}if(sel===c.id&&tab==="cases")render()}
 let labFiles2=[];
 function labAddUI(c){return `<div class="gate"><b>Add more result documents</b><br><span class="mu">For example an analysis report or certificate that arrives after the result was recorded. Only the Prosecutor can remove a file.</span><br><input type="file" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onchange="labFiles2=[...this.files].slice(0,5)"><div id="lbx_e"></div><button class="btn" id="lbx_b" onclick="uploadLabDocs()">Upload</button></div>`}
 async function uploadLabDocs(){const c=cases.find(x=>x.id===sel);if(!labFiles2.length){$("#lbx_e").innerHTML=gate(["Choose a file first"]);return}
  if(demo||c.demo){$("#lbx_e").innerHTML=gate(["This is sample data. Uploads are switched off."]);return}
  const b=$("#lbx_b");b.disabled=true;const add=[];
  try{for(let i=0;i<labFiles2.length;i++){const f=labFiles2[i];if(f.size>10*1024*1024)throw new Error(f.name+" is larger than 10 MB");
-  if(CLOUD){const safe=f.name.replace(/[^A-Za-z0-9._-]/g,"_"),path=(c.insp.folder||c.id)+"/lab-"+Date.now()+"-x"+i+"-"+safe,ext=(f.name.split(".").pop()||"").toLowerCase(),ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";const r=await sb.storage.from("evidence").upload(path,f,{contentType:ct});if(r.error)throw r.error;add.push({path,name:f.name,sha:await shaOf(f)})}else add.push({name:f.name})}}
+  if(CLOUD){const safe=f.name.replace(/[^A-Za-z0-9._-]/g,"_"),path=(c.insp.folder||c.id)+"/lab-"+Date.now()+"-x"+i+"-"+safe,ext=(f.name.split(".").pop()||"").toLowerCase(),ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";const r=await upl(path,f,{contentType:ct});if(r.error)throw r.error;add.push({path,name:f.name,sha:await shaOf(f)})}else add.push({name:f.name})}}
  catch(e){b.disabled=false;$("#lbx_e").innerHTML=gate(["A document could not be uploaded: "+(e.message||e)+". Check your connection and try again."]);return}
  c.lab.files=(c.lab.files||[]).concat(add);labFiles2=[];delete labCache[c.id];audit(c,"Laboratory added documents: "+add.map(a=>a.name).join(", "));render()}
 function labBlock(c){
@@ -816,7 +898,7 @@ async function saveLab(){
  const rec={received:v("lb_r"),result:v("lb_res"),analyst:v("lb_an"),cert:v("lb_c"),tested:v("lb_t")||"County Food Laboratory",notes:v("lb_n"),files:[],by:(CLOUD&&me?me.full_name:ROLES[who][0]),at:today()};
  if(labFiles.length){
   if(CLOUD){const b=$("#lb_b");b.disabled=true;
-   try{for(const f of labFiles){if(f.size>10*1024*1024)throw new Error(f.name+" is larger than 10 MB");const safe=f.name.replace(/[^A-Za-z0-9._-]/g,"_");const path=(c.insp.folder||c.id)+"/lab-"+Date.now()+"-"+rec.files.length+"-"+safe;const ext=(f.name.split(".").pop()||"").toLowerCase();const ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";const r=await sb.storage.from("evidence").upload(path,f,{contentType:ct});if(r.error)throw r.error;rec.files.push({path,name:f.name,sha:await shaOf(f)})}}
+   try{for(const f of labFiles){if(f.size>10*1024*1024)throw new Error(f.name+" is larger than 10 MB");const safe=f.name.replace(/[^A-Za-z0-9._-]/g,"_");const path=(c.insp.folder||c.id)+"/lab-"+Date.now()+"-"+rec.files.length+"-"+safe;const ext=(f.name.split(".").pop()||"").toLowerCase();const ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";const r=await upl(path,f,{contentType:ct});if(r.error)throw r.error;rec.files.push({path,name:f.name,sha:await shaOf(f)})}}
    catch(e){b.disabled=false;$("#lb_e").innerHTML=gate(["A document could not be uploaded: "+(e.message||e)+". Check your connection and try again."]);return}}
   else labFiles.forEach(f=>rec.files.push({name:f.name}))}
  c.lab=rec;labFiles=[];audit(c,"Laboratory result recorded: "+rec.result);render()}
@@ -847,4 +929,5 @@ if(CLOUD){$("#role").parentElement.style.display="none";
  if(!window.supabase){$("#app").innerHTML='<div class="card"><p>The database library could not be loaded. Check your internet connection and reload this page.</p></div>'}
  else{sb=supabase.createClient(SUPA_URL,SUPA_KEY);startSession().catch(e=>{$("#app").innerHTML=loginView("Could not start: "+(e.message||e))})}}
 else{setBanner(TESTMSG);sync();render()}
+if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol)){window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}))}
 </script></body></html>
