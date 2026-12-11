@@ -197,10 +197,84 @@ async function delSurvDoc(i){const x=samples.find(y=>y.id===selS),fs=allF(x),f=f
  const why=await askWhy("the document "+f.name);if(!why)return;if(!confirm("Remove "+f.name+" permanently?"))return;
  try{await logDel("Document",x.ref+": "+f.name,why,f);if(realDb(x)&&f.path)await rmFiles([f.path]);const n=((x.res&&x.res.files)||[]).length;if(i<n)x.res.files.splice(i,1);else x.docs.splice(i-n,1);delete survCache[x.id];x.log.push([today(),meStr(),"Document removed by the Prosecutor: "+f.name+". Reason: "+why,new Date().toISOString()]);save();render()}
  catch(e){alert("Could not remove: "+(e.message||e))}}
+
+let IF={from:"",to:"",sub:""};
+const inR=d=>!!d&&(!IF.from||d>=IF.from)&&(!IF.to||d<=IF.to);
+const subOK=x=>(scope==="All"||x.sub===scope)&&(!IF.sub||x.sub===IF.sub);
+const OUTC=["Complied","Partly complied","Not complied, decision pending","Awaiting re-inspection","Overdue for re-inspection","In prosecution","Convicted","Dismissed or withdrawn"];
+function outcomeOf(c){
+ if(c.court){const o=c.court.outcome;return o==="Convicted"?"Convicted":(o==="Dismissed"||o==="Withdrawn")?"Dismissed or withdrawn":"In prosecution"}
+ if(c.stage>=6&&c.stage<8)return "In prosecution";
+ if(c.dec==="Complied and closed"||(c.fu&&c.fu.result==="Complied"))return "Complied";
+ if(c.fu&&c.fu.result==="Partly complied")return "Partly complied";
+ if(c.fu&&c.fu.result==="Not complied")return "Not complied, decision pending";
+ return overdue(c)?"Overdue for re-inspection":"Awaiting re-inspection"}
+const dayDiff=(a,b)=>Math.round((new Date(b)-new Date(a))/86400000);
+const sNorm=r=>({"Fit for consumption":"Satisfactory","Unfit for consumption":"Unsatisfactory"}[r]||r||"");
+function sampleList(){
+ const out=[];
+ samples.filter(subOK).forEach(x=>{if(inR(x.date))out.push({id:x.id,ref:x.ref,type:x.type,date:x.date,sub:x.sub,res:sNorm(x.result),from:"Surveillance",caseId:x.referred||"",srcSel:"S"})});
+ vis().filter(c=>c.sample&&c.sample.sent&&subOK(c)&&inR(c.sample.at||c.insp.date)).forEach(c=>out.push({id:c.id,ref:c.sample.ref||c.id,type:c.src==="lab"?"Food":"Food (case sample)",date:c.sample.at||c.insp.date,sub:c.sub,res:c.lab?sNorm(c.lab.result):"",from:"Case "+c.id,caseId:c.id,srcSel:"C"}));
+ return out}
+function followOf(x){
+ if(x.res!=="Unsatisfactory")return "";
+ if(!x.caseId)return "No action recorded";
+ const c=cases.find(y=>y.id===x.caseId);if(!c)return "Case no longer in the system";
+ if(c.svc&&c.notice)return "Notice served: "+outcomeOf(c);
+ if(c.route==="direct"&&c.stage>=6)return "Prosecuting directly: "+outcomeOf(c);
+ if(c.dec)return "Closed: "+c.dec;
+ return "Case open, no notice served yet ("+(STAGES[c.stage]||"")+")"}
+function impactData(){
+ const cs=vis().filter(subOK);
+ const sv=cs.filter(c=>c.svc&&c.notice&&inR(c.svc.date));
+ const types={};sv.forEach(c=>{const t=c.notice.type,o=outcomeOf(c);types[t]=types[t]||{n:0,o:{}};types[t].n++;types[t].o[o]=(types[t].o[o]||0)+1});
+ const tot={};sv.forEach(c=>{const o=outcomeOf(c);tot[o]=(tot[o]||0)+1});
+ const checked=sv.filter(c=>c.fu&&c.fu.result||c.stage>=5||c.court);
+ const comp=sv.filter(c=>outcomeOf(c)==="Complied");
+ const days=comp.filter(c=>c.fu&&c.fu.date&&c.svc.date).map(c=>({d:dayDiff(c.svc.date,c.fu.date),lim:+c.notice.days||0}));
+ const avg=days.length?Math.round(days.reduce((a,b)=>a+b.d,0)/days.length):null,within=days.length?Math.round(days.filter(x=>x.d<=x.lim).length/days.length*100):null;
+ const resolved=sv.filter(c=>!["Awaiting re-inspection","Overdue for re-inspection"].includes(outcomeOf(c)));
+ const rate=resolved.length?Math.round(comp.length/resolved.length*100):null;
+ const sl=sampleList(),cats={Water:{},Food:{}};
+ sl.forEach(x=>{const k=x.type==="Water"?"Water":"Food",t=x.type;cats[k][t]=cats[k][t]||{n:0,sat:0,uns:0,nc:0,wait:0};const r=cats[k][t];r.n++;if(x.res==="Satisfactory")r.sat++;else if(x.res==="Unsatisfactory")r.uns++;else if(x.res)r.nc++;else r.wait++});
+ const uns=sl.filter(x=>x.res==="Unsatisfactory").map(x=>({...x,fu:followOf(x)}));
+ const handled={};cs.filter(c=>inR(c.insp.date)).forEach(c=>{const k={clear:"Closed: compliant",direct:"Prosecuted directly, no notice",notice:"Statutory notice",warn:"Warning letter only"}[c.route]||"Earlier cases (route not recorded)";handled[k]=(handled[k]||0)+1});
+ const prem={};cs.filter(c=>inR(c.insp.date)).forEach(c=>{const k=(c.premises||"").trim().toLowerCase()+"|"+c.sub;prem[k]=(prem[k]||0)+1});
+ const repeat=Object.values(prem).filter(n=>n>1).length;
+ const months=[];{const d=new Date();d.setDate(1);for(let i=11;i>=0;i--){const m=new Date(d.getFullYear(),d.getMonth()-i,1).toISOString().slice(0,7);months.push({m,sv:0,comp:0,smp:0,uns:0})}}
+ const mm=k=>months.find(x=>x.m===(k||"").slice(0,7));
+ cs.filter(c=>c.svc&&c.notice).forEach(c=>{const r=mm(c.svc.date);if(r){r.sv++;if(outcomeOf(c)==="Complied")r.comp++}});
+ const allS=[];samples.filter(x=>scope==="All"||x.sub===scope).filter(x=>!IF.sub||x.sub===IF.sub).forEach(x=>allS.push({date:x.date,res:sNorm(x.result)}));vis().filter(c=>c.sample&&c.sample.sent&&(!IF.sub||c.sub===IF.sub)).forEach(c=>allS.push({date:c.sample.at||c.insp.date,res:c.lab?sNorm(c.lab.result):""}));
+ allS.forEach(x=>{const r=mm(x.date);if(r){r.smp++;if(x.res==="Unsatisfactory")r.uns++}});
+ return {sv,types,tot,checked,comp,avg,within,rate,sl,cats,uns,handled,repeat,months,noAct:uns.filter(x=>x.fu==="No action recorded").length}}
+const pct=(a,b)=>b?Math.round(a/b*100)+"%":"-";
+function bar(n,max,col){return `<span style="display:inline-block;height:10px;width:${max?Math.round(n/max*120):0}px;background:${col||"var(--ac)"};border-radius:2px;vertical-align:middle"></span>`}
+function impactView(){
+ const D=impactData(),st=(n,l)=>`<div class="card"><div class="stat">${n}</div><div class="mu">${l}</div></div>`;
+ const subs=scope==="All"?`<div><label>Sub-county</label><select onchange="IF.sub=this.value;render()"><option value="">All</option>${SUBS.map(x=>`<option ${IF.sub===x?"selected":""}>${x}</option>`).join("")}</select></div>`:"";
+ const flt=`<div class="card"><h2>Impact: what happened after we acted</h2><p class="mu">Notices are counted by the date they were served, samples by the date taken, and inspections by the inspection date. These figures show enforcement results. They do not show disease trends, which need illness reports from health facilities.</p><div class="row"><div><label>From</label><input type="date" value="${IF.from}" onchange="IF.from=this.value;render()"></div><div><label>To</label><input type="date" value="${IF.to}" onchange="IF.to=this.value;render()"></div>${subs}</div><button class="btn alt" onclick="IF={from:'',to:'',sub:''};render()">Clear filters</button> <button class="btn alt" onclick="csvImpact()">Download summary (CSV for Excel)</button> <button class="btn alt" onclick="window.print()">Print</button></div>`;
+ const head=`<div class="row">${st(D.sv.length,"Notices served")}${st(D.rate==null?"-":D.rate+"%","Complied, of notices with an outcome")}${st(D.avg==null?"-":D.avg+" days","Average time to comply"+(D.within==null?"":" ("+D.within+"% within the notice period)"))}${st(D.sl.length,"Samples taken")}${st(D.uns.length,"Unsatisfactory results")}${st(D.noAct,"Unsatisfactory results with no action recorded")}</div>`;
+ const rows=Object.entries(D.types).sort((a,b)=>b[1].n-a[1].n).map(([t,v])=>`<tr><td><b>${esc(t)}</b></td><td>${v.n}</td>${OUTC.map(o=>`<td>${v.o[o]||0}</td>`).join("")}<td>${pct(v.o["Complied"]||0,v.n-(v.o["Awaiting re-inspection"]||0)-(v.o["Overdue for re-inspection"]||0))}</td></tr>`).join("");
+ const nt=`<div class="card" style="overflow-x:auto"><h3>Notices served, and what came of them</h3>${rows?`<table><tr><th>Notice type</th><th>Served</th>${OUTC.map(o=>`<th>${o}</th>`).join("")}<th>Complied rate</th></tr>${rows}<tr><td><b>All notices</b></td><td><b>${D.sv.length}</b></td>${OUTC.map(o=>`<td><b>${D.tot[o]||0}</b></td>`).join("")}<td><b>${D.rate==null?"-":D.rate+"%"}</b></td></tr></table><p class="mu">Complied rate counts only notices that have an outcome. Notices still awaiting re-inspection are left out.</p>`:'<p class="mu">No notices were served in this period.</p>'}</div>`;
+ const smp=Object.entries(D.cats).map(([k,tt])=>{const es=Object.entries(tt);if(!es.length)return"";return `<h4 style="margin:10px 0 4px">${k} samples</h4><table><tr><th>Type</th><th>Taken</th><th>Satisfactory</th><th>Unsatisfactory</th><th>Not conclusive</th><th>Awaiting result</th><th>Unsatisfactory rate</th></tr>${es.map(([t,r])=>`<tr><td>${esc(t)}</td><td>${r.n}</td><td>${r.sat}</td><td>${r.uns}</td><td>${r.nc}</td><td>${r.wait}</td><td>${pct(r.uns,r.n-r.wait)}</td></tr>`).join("")}</table>`}).join("");
+ const un=`<div class="card" style="overflow-x:auto"><h3>Samples taken, and their results</h3>${smp||'<p class="mu">No samples in this period.</p>'}</div>
+ <div class="card" style="overflow-x:auto"><h3>Unsatisfactory results: what was done about them</h3>${D.uns.length?`<table><tr><th>Sample</th><th>Type</th><th>Date</th><th>Sub-county</th><th>What happened</th></tr>${D.uns.slice(0,60).map(x=>`<tr style="cursor:pointer" onclick="${x.srcSel==="C"?`tab='cases';sel='${x.id}'`:`tab='surv';selS='${x.id}'`};render()"><td>${esc(x.ref)}</td><td>${esc(x.type)}</td><td>${esc(x.date)}</td><td>${esc(x.sub)}</td><td>${x.fu==="No action recorded"?'<span class="tag r">No action recorded</span>':esc(x.fu)}</td></tr>`).join("")}</table>`:'<p class="mu">No unsatisfactory results in this period.</p>'}</div>`;
+ const mx=Math.max(1,...D.months.map(m=>Math.max(m.sv,m.smp)));
+ const tr=`<div class="card" style="overflow-x:auto"><h3>Month by month (last 12 months)</h3><table><tr><th>Month</th><th>Notices served</th><th>Complied</th><th>Samples taken</th><th>Unsatisfactory</th></tr>${D.months.map(m=>`<tr><td>${m.m}</td><td>${bar(m.sv,mx)} ${m.sv}</td><td>${m.comp}</td><td>${bar(m.smp,mx,"var(--wa)")} ${m.smp}</td><td>${m.uns}</td></tr>`).join("")}</table><p class="mu">This table ignores the date filters above and shows the last 12 months.</p></div>`;
+ const hd=`<div class="card"><h3>How inspections were handled</h3><table>${Object.entries(D.handled).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join("")||'<tr><td class="mu">No inspections in this period.</td></tr>'}</table><p class="mu">Premises that had more than one case in this period: <b>${D.repeat}</b>. Repeat cases at the same premises suggest that earlier action did not fix the problem.</p></div>`;
+ return flt+head+nt+un+hd+tr}
+function csvImpact(){const D=impactData(),q=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"',R=[["Impact summary","Generated "+today(),"From "+(IF.from||"start"),"To "+(IF.to||"today"),"Sub-county "+(IF.sub||(scope==="All"?"all":scope))],[],["NOTICES SERVED","Served",...OUTC]];
+ Object.entries(D.types).forEach(([t,v])=>R.push([t,v.n,...OUTC.map(o=>v.o[o]||0)]));R.push(["All notices",D.sv.length,...OUTC.map(o=>D.tot[o]||0)]);
+ R.push([],["Complied rate (of notices with an outcome)",D.rate==null?"":D.rate+"%"],["Average days to comply",D.avg==null?"":D.avg],["Complied within the notice period",D.within==null?"":D.within+"%"],[],["SAMPLES","Category","Taken","Satisfactory","Unsatisfactory","Not conclusive","Awaiting result"]);
+ Object.entries(D.cats).forEach(([k,tt])=>Object.entries(tt).forEach(([t,r])=>R.push([t,k,r.n,r.sat,r.uns,r.nc,r.wait])));
+ R.push([],["UNSATISFACTORY RESULTS","Reference","Type","Date","Sub-county","What happened"]);D.uns.forEach(x=>R.push(["",x.ref,x.type,x.date,x.sub,x.fu]));
+ R.push([],["INSPECTIONS HANDLED","Count"]);Object.entries(D.handled).forEach(([k,v])=>R.push([k,v]));R.push(["Premises with repeat cases",D.repeat]);
+ R.push([],["MONTH","Notices served","Complied","Samples taken","Unsatisfactory"]);D.months.forEach(m=>R.push([m.m,m.sv,m.comp,m.smp,m.uns]));
+ const t="﻿"+R.map(r=>r.map(q).join(",")).join("\r\n"),a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type:"text/csv;charset=utf-8"}));a.download="Impact summary "+today()+".csv";document.body.appendChild(a);a.click();a.remove()}
 function render(){
- $("#nav").innerHTML=[...(!CLOUD||ROLES[who][2]==="county"?[["ov","County overview"],["lab","Lab queue"]]:[]),["cases","Cases"],...(who==="lab"?[]:[["inbox","Inbox"+(inboxN()?" ("+inboxN()+")":"")],["new","New inspection"]]),["surv","Surveillance"],["lib","Legal library"],["rep","Reports"],["dash","Dashboard"],["aud","Audit trail"]].map(([k,n])=>`<button class="${tab===k?"on":""}" onclick="tab='${k}';sel=null;selS=null;render();refresh()">${n}</button>`).join("");
+ $("#nav").innerHTML=[...(!CLOUD||ROLES[who][2]==="county"?[["ov","County overview"],["lab","Lab queue"]]:[]),["cases","Cases"],...(who==="lab"?[]:[["inbox","Inbox"+(inboxN()?" ("+inboxN()+")":"")],["new","New inspection"]]),["surv","Surveillance"],["lib","Legal library"],["rep","Reports"],["dash","Dashboard"],["imp","Impact"],["aud","Audit trail"]].map(([k,n])=>`<button class="${tab===k?"on":""}" onclick="tab='${k}';sel=null;selS=null;render();refresh()">${n}</button>`).join("");
  if(tab!=="new")tmpPh=[];
- const f={inbox:inboxView,cases:sel?detail:list,new:newCase,lib:library,dash:dash,rep:reportsView,ov:ovView,lab:labView,surv:survView,aud:auditView}[tab];$("#app").innerHTML=f();if(tab==="new")drawPh();}
+ const f={imp:impactView,inbox:inboxView,cases:sel?detail:list,new:newCase,lib:library,dash:dash,rep:reportsView,ov:ovView,lab:labView,surv:survView,aud:auditView}[tab];$("#app").innerHTML=f();if(tab==="new")drawPh();}
 function list(){
  const q=vis().map(c=>`<div class="item" onclick="sel='${c.id}';render()"><div><b>${esc(c.premises)}</b><div class="mu">${c.id} · ${esc(c.sub)} · ${c.vk?esc(L(c.vk).name):"Finding not yet confirmed"}</div></div><div>${c.src==="lab"?'<span class="tag">Lab sample</span> ':''}${overdue(c)?'<span class="tag r">Overdue</span> ':''}${c.hr?'<span class="tag a">High risk</span> ':''}<span class="tag">${c.court?c.court.outcome:STAGES[c.stage]}</span></div></div>`).join("");
  return `<div class="card list"><h2>Cases</h2>${q||'<p class="mu">No cases yet. Start one under New inspection.</p>'}</div>`}
@@ -494,15 +568,26 @@ function survNew(){
  return `<div class="card"><button class="btn alt" onclick="selS=null;render()">Back to the register</button><h2 style="margin-top:10px">New surveillance sample</h2>
  <div class="row"><div><label>Sample type</label><select id="sv_t" onchange="$('#sv_o').style.display=this.value==='Other'?'':'none'">${STYPES.map(x=>`<option>${x}</option>`).join("")}</select><input id="sv_o" placeholder="Describe the sample" style="display:none;margin-top:4px"></div><div><label>Taken from (shop, vendor, borehole, brand)</label><input id="sv_s"></div><div><label>Sub-county</label><select id="sv_u" onchange="survWards(this.value)"><option value="">Select…</option>${SUBS.map(x=>`<option>${x}</option>`).join("")}</select></div><div><label>Ward</label><select id="sv_w"><option value="">Select sub-county first</option></select></div></div>
  <div class="row"><div><label>Date taken</label><input id="sv_d" type="date" value="${today()}"></div><div><label>Sample reference or seal number</label><input id="sv_r"></div><div><label>Purpose</label><select id="sv_p">${PURP.map(x=>`<option>${x}</option>`).join("")}</select></div><div><label>Taken by</label><input id="sv_b" value="${esc(CLOUD&&me?me.full_name:"")}"></div></div>
- <div class="row"><div><label>Taken to (laboratory)</label><select id="sv_l" onchange="$(\'#sv_lo\').style.display=this.value===\'Other laboratory\'?\'\':\'none\'">${LABS.map(x=>`<option>${x}</option>`).join("")}</select><input id="sv_lo" placeholder="Name of the laboratory" style="display:none;margin-top:4px"></div></div><label>Tests requested (for example E. coli, aflatoxin, fat content)</label><input id="sv_q"><label>Notes</label><textarea id="sv_n"></textarea><p class="mu">After you save, you can attach the submission form and, later, the analysis certificate from the sample page.</p>
- <button class="btn" onclick="saveSurv()">Save sample</button><div id="sv_e"></div></div>`}
-function saveSurv(){
+ <div class="row"><div><label>Taken to (laboratory)</label><select id="sv_l" onchange="$(\'#sv_lo\').style.display=this.value===\'Other laboratory\'?\'\':\'none\'">${LABS.map(x=>`<option>${x}</option>`).join("")}</select><input id="sv_lo" placeholder="Name of the laboratory" style="display:none;margin-top:4px"></div></div><label>Tests requested (for example E. coli, aflatoxin, fat content)</label><input id="sv_q"><label>Notes</label><textarea id="sv_n"></textarea>
+ <h3 style="margin-top:14px">Analysis already done? Record it and attach the report now</h3><p class="mu">Leave this blank if the analysis is still in progress. You can record the result and upload the report later from the sample page.</p>
+ <div class="row"><div><label>Result</label><select id="sv_res"><option value="">Not yet</option>${SRES.map(o=>`<option>${o}</option>`).join("")}</select></div><div><label>Date received</label><input id="sv_rd" type="date" value="${today()}"></div><div><label>Analyst</label><input id="sv_an" value="${esc(CLOUD&&me?me.full_name:"")}"></div><div><label>Certificate number</label><input id="sv_ce"></div></div>
+ <label>Findings (values found, limits, comments)</label><textarea id="sv_fi"></textarea>
+ <label>Analysis report or certificate (PDF or Word, or a photo). Up to 5 files, 10 MB each.</label><input type="file" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onchange="svNewFiles=[...this.files].slice(0,5)">
+ <button class="btn" id="sv_btn" onclick="saveSurv()">Save sample</button><div id="sv_e"></div></div>`}
+let svNewFiles=[];
+async function saveSurv(){
  const v=i=>$("#"+i).value.trim(),m=[];let type=v("sv_t");if(type==="Other"){if(!v("sv_o"))m.push("Describe the sample type");type=v("sv_o")||"Other"}
  if(!v("sv_s"))m.push("Enter where the sample was taken from");if(v("sv_l")==="Other laboratory"&&!v("sv_lo"))m.push("Enter the name of the laboratory");if(!v("sv_u"))m.push("Select the sub-county");if(!v("sv_w"))m.push("Select the ward");if(!v("sv_r"))m.push("Enter the sample reference or seal number");if(!v("sv_b"))m.push("Enter who took the sample");
  if(v("sv_r")&&samples.some(x=>x.ref===v("sv_r")))m.push("That reference is already in the register");
+ if(v("sv_res")){if(!v("sv_an"))m.push("Enter the analyst");if(!v("sv_rd"))m.push("Enter the date received")}else if(svNewFiles.length)m.push("Choose the result, or remove the report files and attach them later");
  if(m.length){$("#sv_e").innerHTML=gate(m);return}
  const x={id:newSid(),type,source:v("sv_s"),sentTo:v("sv_l")==="Other laboratory"?v("sv_lo"):v("sv_l"),docs:[],sub:v("sv_u"),ward:v("sv_w"),date:v("sv_d"),ref:v("sv_r"),purpose:v("sv_p"),by:v("sv_b"),tests:v("sv_q"),notes:v("sv_n"),result:null,res:null,folder:CLOUD?crypto.randomUUID():"",log:[]};
  x.log.push([today(),ROLES[who][0]+(CLOUD&&me?" ("+me.full_name+")":""),"Sample registered"]);
+ if(v("sv_res")){const rec={received:v("sv_rd"),tested:x.sentTo||"County Food Laboratory",result:v("sv_res"),findings:v("sv_fi"),analyst:v("sv_an"),cert:v("sv_ce"),files:[],by:(CLOUD&&me?me.full_name:ROLES[who][0]),at:today()};
+  const b=$("#sv_btn");if(b)b.disabled=true;
+  try{for(let i=0;i<svNewFiles.length;i++){const f=svNewFiles[i];rec.files.push(CLOUD?{path:await putSurv(x,f,i),name:f.name}:{name:f.name})}}
+  catch(e){if(b)b.disabled=false;$("#sv_e").innerHTML=gate(["A document could not be uploaded: "+(e.message||e)+". Nothing was saved. Check your connection and try again."]);return}
+  x.res=rec;x.result=rec.result;svNewFiles=[];x.log.push([today(),meStr(),"Result recorded: "+rec.result,new Date().toISOString()])}
  samples.push(x);save();selS=x.id;render()}
 function survDetail(x){
  if(!x)return '<div class="card"><button class="btn alt" onclick="selS=null;render()">Back to the register</button><p>Sample not found.</p></div>';
@@ -550,10 +635,19 @@ function demoSamples(){const D=n=>addDays(today(),-n);
  return[mk("D-01","Milk","Roadside vendor","Gilgil","Gilgil",12,"Unsatisfactory",{}),mk("D-02","Milk","Dairy cooperative","Molo","Elburgon",9,"Satisfactory",{}),mk("D-03","Water","Borehole at market","Naivasha","Mai Mahiu",15,"Unsatisfactory",{purpose:"Complaint"}),mk("D-04","Water","Kiosk water vendor","Nakuru East","Biashara",6,"Satisfactory",{}),mk("D-05","Flour","Wholesale shop","Nakuru West","Rhoda",20,"Satisfactory",{purpose:"Market survey"}),mk("D-06","Flour","Posho mill","Rongai","Solai",4,null,{}),mk("D-07","Vegetables","Open-air market","Njoro","Lare",11,"Not conclusive",{}),mk("D-08","Vegetables","Roadside stall","Bahati","Bahati",3,null,{}),mk("D-09","Cooking oil","Retail shop","Subukia","Subukia",24,"Satisfactory",{purpose:"Market survey"}),mk("D-10","Meat","Butchery","Kuresoi North","Sirikwa",7,"Unsatisfactory",{purpose:"Complaint"})]}
 function labLinks(c){if(!CLOUD||!(c.lab&&c.lab.files&&c.lab.files.some(f=>f.path)))return[];if(labCache[c.id]===undefined){labCache[c.id]=[];loadLab(c)}return labCache[c.id]}
 async function loadLab(c){try{const ps=c.lab.files.filter(f=>f.path);const r=await sb.storage.from("evidence").createSignedUrls(ps.map(f=>f.path),3600);if(r.error)throw r.error;labCache[c.id]=r.data.map((x,i)=>({name:ps[i].name,url:x.signedUrl}))}catch(e){labCache[c.id]=[]}if(sel===c.id&&tab==="cases")render()}
+let labFiles2=[];
+function labAddUI(c){return `<div class="gate"><b>Add more result documents</b><br><span class="mu">For example an analysis report or certificate that arrives after the result was recorded. Only the Prosecutor can remove a file.</span><br><input type="file" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onchange="labFiles2=[...this.files].slice(0,5)"><div id="lbx_e"></div><button class="btn" id="lbx_b" onclick="uploadLabDocs()">Upload</button></div>`}
+async function uploadLabDocs(){const c=cases.find(x=>x.id===sel);if(!labFiles2.length){$("#lbx_e").innerHTML=gate(["Choose a file first"]);return}
+ if(demo||c.demo){$("#lbx_e").innerHTML=gate(["This is sample data. Uploads are switched off."]);return}
+ const b=$("#lbx_b");b.disabled=true;const add=[];
+ try{for(let i=0;i<labFiles2.length;i++){const f=labFiles2[i];if(f.size>10*1024*1024)throw new Error(f.name+" is larger than 10 MB");
+  if(CLOUD){const safe=f.name.replace(/[^A-Za-z0-9._-]/g,"_"),path=(c.insp.folder||c.id)+"/lab-"+Date.now()+"-x"+i+"-"+safe,ext=(f.name.split(".").pop()||"").toLowerCase(),ct=f.type||({pdf:"application/pdf",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[ext])||"application/octet-stream";const r=await sb.storage.from("evidence").upload(path,f,{contentType:ct});if(r.error)throw r.error;add.push({path,name:f.name})}else add.push({name:f.name})}}
+ catch(e){b.disabled=false;$("#lbx_e").innerHTML=gate(["A document could not be uploaded: "+(e.message||e)+". Check your connection and try again."]);return}
+ c.lab.files=(c.lab.files||[]).concat(add);labFiles2=[];delete labCache[c.id];audit(c,"Laboratory added documents: "+add.map(a=>a.name).join(", "));render()}
 function labBlock(c){
  if(!c.sample||!c.sample.sent)return"";const l=c.lab;
  let h=`<h3>Laboratory analysis</h3><p class="mu">${c.src==="lab"?"Sample taken by the County Food Laboratory. ":""}Sample reference: ${esc(c.sample.ref||"not recorded")} · sent ${esc(c.sample.at||"")}</p>`;
- if(l){const links=labLinks(c);h+=`<div class="gate" style="border-color:var(--ac)"><b>Result: ${esc(l.result)}</b><br>Tested at ${esc(l.tested||"County Food Laboratory")} · analyst ${esc(l.analyst)} · received ${esc(l.received)} · certificate no. ${esc(l.cert||"not given")}<br>${esc(l.notes||"")}<div>${(l.files||[]).map(f=>esc(f.name)).join(", ")?"Result documents: "+(links.length?links.map(x=>`<a href="${x.url}" target="_blank" rel="noopener">${esc(x.name)}</a>`).join(", "):(CLOUD&&!c.demo?"loading… (press Refresh if it does not appear)":(l.files||[]).map(f=>esc(f.name)).join(", "))):""}</div><div class="mu">Recorded ${esc(l.at)} by ${esc(l.by)}. This record is locked.</div></div>`}
+ if(l){const links=labLinks(c);h+=`<div class="gate" style="border-color:var(--ac)"><b>Result: ${esc(l.result)}</b><br>Tested at ${esc(l.tested||"County Food Laboratory")} · analyst ${esc(l.analyst)} · received ${esc(l.received)} · certificate no. ${esc(l.cert||"not given")}<br>${esc(l.notes||"")}<div>${(l.files||[]).map(f=>esc(f.name)).join(", ")?"Result documents: "+(links.length?links.map(x=>`<a href="${x.url}" target="_blank" rel="noopener">${esc(x.name)}</a>`).join(", "):(CLOUD&&!c.demo?"loading… (press Refresh if it does not appear)":(l.files||[]).map(f=>esc(f.name)).join(", "))):""}</div><div class="mu">Recorded ${esc(l.at)} by ${esc(l.by)}. This record is locked.</div></div>`+(role==="lab"?labAddUI(c):"")}
  else if(role==="lab")h+=`<div class="row"><div><label>Date received</label><input id="lb_r" type="date" value="${today()}"></div><div><label>Result</label><select id="lb_res"><option value="">Select…</option><option>Fit for consumption</option><option>Unfit for consumption</option><option>Not conclusive</option></select></div><div><label>Analyst</label><input id="lb_an" value="${esc(CLOUD&&me?me.full_name:"")}"></div><div><label>Certificate number</label><input id="lb_c"></div><div><label>Tested at (laboratory)</label><input id="lb_t" value="County Food Laboratory"></div></div><label>Notes</label><textarea id="lb_n"></textarea><label>Result documents (PDF or Word, or a photo). Up to 5 files, 10 MB each.</label><input id="lb_f" type="file" multiple accept="image/*,application/pdf,.pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onchange="labFiles=[...this.files].slice(0,5)"><div id="lb_e"></div><button class="btn" id="lb_b" onclick="saveLab()">Record result (locks the record)</button>`;
  else h+='<p class="mu">Waiting for the County Food Laboratory to record the result.</p>';
  return h}
