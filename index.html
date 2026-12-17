@@ -1,14 +1,14 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>PHO Case System</title>
+<html lang="en"><head><meta charset="utf-8"><title>Nakuru County Public Health Case System</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
-:root{--bg:#f6f7f4;--sf:#fff;--ink:#14302b;--mu:#5b6b66;--ln:#d9dfda;--ac:#0f5c4d;--wa:#b9770e;--er:#b3372b;--ok:#2f7d4f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1a17;--sf:#17261f;--ink:#e6efe9;--mu:#9bb0a7;--ln:#2a3d35;--ac:#5fc4a8;--wa:#e0a13a;--er:#ef7a6c;--ok:#6fcf93}}
-:root[data-theme="dark"]{--bg:#0f1a17;--sf:#17261f;--ink:#e6efe9;--mu:#9bb0a7;--ln:#2a3d35;--ac:#5fc4a8;--wa:#e0a13a;--er:#ef7a6c;--ok:#6fcf93}
+:root{--bg:#f6f7f4;--sf:#fff;--ink:#14302b;--mu:#5b6b66;--ln:#d9dfda;--ac:#c8003a;--wa:#b9770e;--er:#b3372b;--ok:#2f7d4f;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1a17;--sf:#17261f;--ink:#e6efe9;--mu:#9bb0a7;--ln:#2a3d35;--ac:#ff6b8f;--wa:#e0a13a;--er:#ef7a6c;--ok:#6fcf93}}
+:root[data-theme="dark"]{--bg:#0f1a17;--sf:#17261f;--ink:#e6efe9;--mu:#9bb0a7;--ln:#2a3d35;--ac:#ff6b8f;--wa:#e0a13a;--er:#ef7a6c;--ok:#6fcf93}
 *{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-h1,h2,h3{font-family:Georgia,"Times New Roman",serif;margin:0 0 .4em;font-weight:600}
-header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:2px solid var(--ac);background:var(--sf)}
+h1,h2,h3{margin:0 0 .4em;font-weight:700}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:5px solid transparent;border-image:linear-gradient(90deg,#2bc100 0 25%,#13b3ff 25% 50%,#fe74b7 50% 75%,#e60444 75%) 1;background:color-mix(in srgb,#13b3ff 14%,var(--sf))}.brand{display:flex;align-items:center;gap:12px}.brand img{width:56px;height:56px;border-radius:8px;flex:none}
 header h1{font-size:20px;margin:0}header small{color:var(--mu);display:block;font-family:system-ui}
 nav{display:flex;gap:4px;padding:8px 20px;overflow-x:auto;border-bottom:1px solid var(--ln)}
 nav button{background:none;border:0;padding:8px 14px;color:var(--mu);cursor:pointer;font:inherit;border-bottom:2px solid transparent;white-space:nowrap}
@@ -32,15 +32,15 @@ textarea{min-height:70px}
 .list .item{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px;border-bottom:1px solid var(--ln);cursor:pointer}
 .list .item:hover{background:var(--bg)}
 table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:7px 6px;border-bottom:1px solid var(--ln);text-align:left;vertical-align:top}
-.stat{font:600 30px Georgia,serif}.mu{color:var(--mu);font-size:13px}
+.stat{font-size:30px;font-weight:700}.mu{color:var(--mu);font-size:13px}
 pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--ln);padding:12px;border-radius:4px;font:13px/1.5 Georgia,serif}
 .chk label{display:flex;gap:8px;align-items:center;color:var(--ink);font-size:14px;margin:5px 0}.chk input{width:auto}
 .pic{width:96px;height:96px;object-fit:cover;border-radius:4px;margin:0 6px 6px 0;cursor:zoom-in}.pic.big{width:100%;max-width:640px;height:auto;cursor:zoom-out}
 #printarea{display:none}.ndoc{border:1px solid #bbb;padding:14px;background:#fff;color:#111;margin:10px 0;font-size:13px;line-height:1.45}.ndoc h4{text-align:center;margin:10px 0 2px;font-size:15px}.ndoc table{width:100%;border-collapse:collapse;margin-top:8px}.ndoc td,.ndoc th{border:1px solid #888;padding:6px;font-size:12px;text-align:left;vertical-align:top}.dl{display:inline-block;min-width:140px;border-bottom:1px dotted #555}
 @media print{body.pn>*:not(#printarea){display:none!important}body.pn #printarea{display:block;color:#111;background:#fff}body.pn .ndoc{border:0;padding:0;font:12pt/1.4 Arial,sans-serif}}
 @media print{header,nav,#banner,button,.noprint{display:none!important}body{background:#fff}.card{border:0;padding:0}.pic{width:320px!important;height:auto!important}}
-</style><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#0f5c4d"><link rel="icon" href="icon-192.png"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></head><body>
-<header><div><h1>County Public Health Case System</h1><small>Every action follows the legal path, one stage at a time</small></div>
+</style><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#c8003a"><link rel="icon" href="icon-192.png"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></head><body>
+<header><div class="brand"><img src="logo.png" alt="County Government of Nakuru logo" width="56" height="56" onerror="this.remove()"><div><h1>Nakuru County Public Health Case System</h1><small>County Government of Nakuru · Department of Public Health</small></div></div>
 <div style="display:flex;gap:10px;flex-wrap:wrap"><div><label for="role" style="margin:0">Signed in as</label><select id="role"></select></div><div><label for="sc" style="margin:0">Sub-county</label><select id="sc"></select></div></div>
 <div id="me" style="display:none;text-align:right"></div></header>
 <div id="banner" class="gate" style="display:none;margin:8px 20px"></div>
@@ -130,7 +130,7 @@ function loginView(msg){return `<div class="card" style="max-width:420px;margin:
 async function doLogin(){const m=$("#li_m");if(navigator.onLine===false){m.textContent="You are offline. Sign in once while connected. After that the app works without a connection.";return}m.textContent="Signing in…";const r=await sb.auth.signInWithPassword({email:$("#li_e").value.trim(),password:$("#li_p").value});if(r.error){m.textContent="Sign-in failed: "+r.error.message;return}await startSession()}
 async function doOut(){const pn=pendingN();if(pn&&!confirm(pn+" change"+(pn===1?" has":"s have")+" not been sent to the county database yet. Signing out will delete them from this phone. Sign out anyway?"))return;
  if(me&&idbOK){try{for(const k of await IDB.keys())if(String(k).includes(me.id))await IDB.del(k)}catch(e){}}dirtyMem={cases:{},samples:{}};dirtyLoaded=false;box=[];offConf=[];localUrl={};
- await sb.auth.signOut();me=null;demo=false;realCases=null;samples=[];snapS={};selS=null;setBanner("");cases=[];snap={};picCache={};docCache={};$("#me").style.display="none";$("#nav").innerHTML="";$("#app").innerHTML=loginView()}
+ await sb.auth.signOut();me=null;demo=false;realCases=null;samples=[];snapS={};selS=null;setBanner("");cases=[];snap={};picCache={};docCache={};$("#me").style.display="none";$("#sc").parentElement.style.display="none";$("#nav").innerHTML="";$("#app").innerHTML=loginView()}
 async function startSession(){
  let session=null,offline=false;
  try{const g=await sb.auth.getSession();session=g.data&&g.data.session}catch(e){}
@@ -151,7 +151,7 @@ async function startSession(){
   else if(navigator.onLine===false||offline)netBanner();
   else setBanner("Could not reach the county database ("+lerr+"). Showing the last copy saved on this phone.")}
  else netBanner();
- const m=$("#me");m.style.display="";m.innerHTML=`<b>${esc(me.full_name)}</b><div class="mu">${esc(ROLES[who][0])}${me.sub_county?" · "+esc(me.sub_county):""}</div><button class="btn alt" onclick="refresh()">Refresh</button> <button class="btn alt" onclick="doOut()">Sign out</button>`;
+ const m=$("#me");m.style.display="";$("#sc").parentElement.style.display="";m.innerHTML=`<b>${esc(me.full_name)}</b><div class="mu">${esc(ROLES[who][0])}${me.sub_county?" · "+esc(me.sub_county):""}</div><button class="btn alt" onclick="refresh()">Refresh</button> <button class="btn alt" onclick="doOut()">Sign out</button>`;
  tab=who==="lab"?"surv":ROLES[who][2]==="county"?"ov":(role==="sup"&&inboxN()?"inbox":"cases");sel=null;sync();render()}
 function newId(){if(!CLOUD)return"C-"+String(cases.length+1).padStart(3,"0");return"C-"+today().replace(/-/g,"").slice(2)+"-"+Math.random().toString(36).slice(2,6).toUpperCase()}
 function picsFor(c){if(c.demo)return[];if(!CLOUD)return getPics(c.id);if(c.insp.pp&&c.insp.pp.length&&picCache[c.id]===undefined){picCache[c.id]=[];loadPics(c)}return picCache[c.id]||[]}
@@ -925,7 +925,7 @@ function sync(){const lv=ROLES[who][2];role=ROLES[who][1];if(lv==="sub"&&scope==
 $("#role").innerHTML=Object.entries(ROLES).map(([k,v])=>`<option value="${k}" ${k===who?"selected":""}>${v[0]}</option>`).join("");
 $("#role").onchange=e=>{who=e.target.value;if(ROLES[who][2]==="county")scope="All";sel=null;sync();render()};
 $("#sc").onchange=e=>{scope=e.target.value;sel=null;render()};
-if(CLOUD){$("#role").parentElement.style.display="none";
+if(CLOUD){$("#role").parentElement.style.display="none";$("#sc").parentElement.style.display="none";
  if(!window.supabase){$("#app").innerHTML='<div class="card"><p>The database library could not be loaded. Check your internet connection and reload this page.</p></div>'}
  else{sb=supabase.createClient(SUPA_URL,SUPA_KEY);startSession().catch(e=>{$("#app").innerHTML=loginView("Could not start: "+(e.message||e))})}}
 else{setBanner(TESTMSG);sync();render()}

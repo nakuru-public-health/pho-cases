@@ -1,9 +1,9 @@
 /* Service worker: lets the case system open without a connection.
    The page and the database library are kept on the phone. Data requests go to the network
    and are handled by the app itself (it keeps its own copy of your records). */
-const V = "pho-shell-v1";
+const V = "pho-shell-v2";
 const CDN = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
-const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", CDN];
+const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./logo.png", CDN];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(V).then(c => Promise.allSettled(SHELL.map(u => c.add(u)))).then(() => self.skipWaiting()));
