@@ -200,7 +200,7 @@ async function delSurvDoc(i){const x=samples.find(y=>y.id===selS),fs=allF(x),f=f
  catch(e){alert("Could not remove: "+(e.message||e))}}
 
 let IF={from:"",to:"",sub:""};
-const inR=d=>!!d&&(!IF.from||d>=IF.from)&&(!IF.to||d<=IF.to);
+const inR=d=>(!IF.from&&!IF.to)||(!!d&&(!IF.from||d>=IF.from)&&(!IF.to||d<=IF.to));
 const subOK=x=>(scope==="All"||x.sub===scope)&&(!IF.sub||x.sub===IF.sub);
 const OUTC=["Complied","Partly complied","Not complied, decision pending","Awaiting re-inspection","Overdue for re-inspection","In prosecution","Convicted","Dismissed or withdrawn"];
 function outcomeOf(c){
@@ -954,18 +954,21 @@ function ovPeriod(k){const t=today(),y=+t.slice(0,4),m=+t.slice(5,7),f=(Y,M)=>Y+
  else if(k==="fy"){const Y=m>=7?y:y-1;IF.from=Y+"-07-01";IF.to=t}
  else {IF.from="";IF.to=""}
  ovInit=true;render()}
+function ovKey(){if(!IF.from&&!IF.to)return "all";const keep={...IF};let k="";for(const x of ["month","last","quarter","fy"]){const t=today(),y=+t.slice(0,4),m=+t.slice(5,7),f=(Y,M)=>Y+"-"+String(M).padStart(2,"0")+"-01",end=(Y,M)=>new Date(Date.UTC(Y,M,0)).toISOString().slice(0,10);
+  const r=x==="month"?[f(y,m),t]:x==="last"?(()=>{const Y=m===1?y-1:y,M=m===1?12:m-1;return[f(Y,M),end(Y,M)]})():x==="quarter"?[f(y,m-((m-1)%3)),t]:[(m>=7?y:y-1)+"-07-01",t];
+  if(keep.from===r[0]&&keep.to===r[1]){k=x;break}}return k}
 function ovView(){
- if(!ovInit){ovInit=true;if(!IF.from&&!IF.to){const t=today();IF.from=t.slice(0,8)+"01";IF.to=t}}
+ if(!ovInit){ovInit=true;IF.from="";IF.to=""}
  const P=impactParts(),D=P.D,cs=vis().filter(subOK),num=(a,f)=>a.filter(f).length;
  const insp=cs.filter(c=>inR(c.insp.date)),decided=cs.filter(c=>c.court&&inR(c.court.date)),conv=num(decided,c=>c.court.outcome==="Convicted"),lostN=decided.length-conv;
  const inCourt=num(cs,c=>!c.court&&c.stage>=7),prep=num(cs,c=>!c.court&&c.stage===6),notComp=(D.tot["Not complied, decision pending"]||0)+(D.tot["In prosecution"]||0)+(D.tot["Convicted"]||0)+(D.tot["Dismissed or withdrawn"]||0);
  const waitN=(D.tot["Awaiting re-inspection"]||0)+(D.tot["Overdue for re-inspection"]||0);
  const card=(n,l,sub)=>`<div class="card"><div class="stat">${n}</div><div class="mu">${l}</div>${sub?`<div class="mu" style="font-size:13px;margin-top:4px">${sub}</div>`:""}</div>`;
- const per=IF.from||IF.to?`${IF.from?esc(IF.from):"the start"} to ${IF.to?esc(IF.to):"today"}`:"all time";
- const pb=(k,l)=>`<button class="btn alt" onclick="ovPeriod('${k}')">${l}</button>`;
+ const per=IF.from||IF.to?`${IF.from?esc(IF.from):"the start"} to ${IF.to?esc(IF.to):"today"}`:"everything recorded so far";
+ const pk=ovKey(),pb=(k,l)=>`<button class="btn ${pk===k?"":"alt"}" onclick="ovPeriod('${k}')">${l}</button>`;
  const subSel=scope==="All"?`<div><label>Sub-county</label><select onchange="IF.sub=this.value;render()"><option value="">All 11 sub-counties</option>${SUBS.map(x=>`<option ${IF.sub===x?"selected":""}>${x}</option>`).join("")}</select></div>`:"";
  const head=`<div class="card"><h2>County overview</h2><p class="mu">What was done across ${IF.sub?esc(IF.sub):scope==="All"?"the county":esc(scope)}, and what came of it. Period: <b>${per}</b>. ${demo?"<b>Showing sample data.</b>":""}</p>
- <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">${pb("month","This month")}${pb("last","Last month")}${pb("quarter","This quarter")}${pb("fy","This financial year")}${pb("all","All time")}</div>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px">${pb("all","Everything")}${pb("month","This month")}${pb("last","Last month")}${pb("quarter","This quarter")}${pb("fy","This financial year")}</div>
  <div class="row"><div><label>From</label><input type="date" value="${IF.from}" onchange="IF.from=this.value;render()"></div><div><label>To</label><input type="date" value="${IF.to}" onchange="IF.to=this.value;render()"></div>${subSel}</div>
  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn" onclick="window.print()">Print report</button><button class="btn alt" onclick="toggleDemo()">${demo?"Back to real data":"Show sample data"}</button></div></div>`;
  const did=`<h3 style="margin:16px 0 6px">What we did</h3><div class="row">${card(insp.length,"Inspections done")}${card(D.sv.length,"Notices served",Object.keys(D.types).length?Object.entries(D.types).sort((a,b)=>b[1].n-a[1].n).slice(0,3).map(([t,v])=>esc(t)+": "+v.n).join(" · "):"")}${card(D.sl.length,"Samples taken",D.uns.length+" unsatisfactory")}${card(decided.length+inCourt,"Court cases",`${decided.length} decided · ${inCourt} in court now · ${prep} file${prep===1?"":"s"} in preparation`)}</div>`;
@@ -975,7 +978,18 @@ function ovView(){
   return {sub,ins:num(c2,c=>inR(c.insp.date)),sv:sv.length,rate:out.length?Math.round(cp/out.length*100)+"%":"-",smp:sm.length,uns:num(sm,x=>x.res==="Unsatisfactory"),conv:num(dc,c=>c.court.outcome==="Convicted"),dec:dc.length,od:num(c2,overdue),last:c2.reduce((m,c)=>{const l=lastAct(c);return l>m?l:m},"")}};
  const SR=scs.map(srow);
  const subT=`<div class="card" style="overflow-x:auto"><h3>By sub-county</h3><table><tr><th>Sub-county</th><th>Inspections</th><th>Notices served</th><th>Complied</th><th>Samples (unsatisfactory)</th><th>Court: won of decided</th><th>Overdue now</th><th>Last activity</th></tr>${SR.map(r=>`<tr><td>${esc(r.sub)}</td><td>${r.ins}</td><td>${r.sv}</td><td>${r.rate}</td><td>${r.smp} (${r.uns})</td><td>${r.dec?r.conv+" of "+r.dec:"-"}</td><td>${r.od?'<span class="tag r">'+r.od+"</span>":0}</td><td>${r.last?esc(r.last):'<span class="tag a">No activity</span>'}</td></tr>`).join("")}</table><p class="mu">Complied counts only notices that have an outcome. Overdue and last activity are as of today.</p></div>`;
- return head+did+came+P.nt+P.hd+P.un+courtView()+subT+hotView()+P.tr}
+ const allC=vis().filter(c=>(scope==="All"||c.sub===scope)&&(!IF.sub||c.sub===IF.sub)),openC=allC.filter(c=>!isClosed(c));
+ const stg=STAGES.map((n,i)=>[n,openC.filter(c=>!c.court&&c.stage===i).length]),mxs=Math.max(1,...stg.map(x=>x[1]));
+ const sAll=samples.filter(x=>!x.wd&&(scope==="All"||x.sub===scope)&&(!IF.sub||x.sub===IF.sub)),caseSm=allC.filter(c=>c.sample&&c.sample.sent);
+ const sWait=sAll.filter(x=>!x.result).length+caseSm.filter(c=>!c.lab).length;
+ const todoN=(()=>{try{return inboxData().act.length}catch(e){return 0}})();
+ const now=`<h3 style="margin:16px 0 6px">Where things stand now</h3><div class="row">${card(openC.length,"Cases open",`${allC.length-openC.length} closed`)}${card(num(openC,overdue),"Re-inspections overdue")}${card(sWait,"Samples waiting for lab results",`${sAll.length+caseSm.length} samples in total`)}${card(num(openC,awaiting),"Waiting for county sign-off")}</div>
+ <div class="card" style="overflow-x:auto"><h3>Open cases at each step of the legal path</h3><table>${stg.map(([n,v])=>`<tr><td>${esc(n)}</td><td>${bar(v,mxs)} ${v}</td></tr>`).join("")}</table><p class="mu">A step with many cases shows where cases are getting stuck.</p></div>`;
+ const evs=[];allC.forEach(c=>(c.log||[]).forEach(l=>{if(inR(l[0]))evs.push({t:l[3]||l[0],d:l[0],who:l[1],txt:l[2],name:c.premises,sub:c.sub,go:`tab='cases';sel='${c.id}'`})}));
+ sAll.forEach(x=>(x.log||[]).forEach(l=>{if(inR(l[0]))evs.push({t:l[3]||l[0],d:l[0],who:l[1],txt:l[2]+" ("+x.type+" sample "+x.ref+")",name:x.source,sub:x.sub,go:`tab='surv';selS='${x.id}'`})}));
+ evs.sort((a,b)=>String(b.t).localeCompare(String(a.t)));
+ const feed=`<div class="card"><h3>Latest activity</h3>${evs.slice(0,15).map(e=>`<div class="item" style="cursor:pointer" onclick="${e.go};render()"><div><b>${esc(e.name)}</b> <span class="mu">${esc(e.sub)}</span><div>${esc(e.txt)}</div><div class="mu">${esc(e.d)} · ${esc(e.who)}</div></div></div>`).join("")||'<p class="mu">Nothing recorded in this period.</p>'}${evs.length>15?`<p class="mu">Showing the latest 15 of ${evs.length}. The Audit trail has the full list.</p>`:""}</div>`;
+ return head+now+did+came+feed+P.nt+P.hd+P.un+courtView()+subT+hotView()+P.tr}
 function vis(){return cases.filter(c=>(scope==="All"||c.sub===scope)&&(showWd||!c.wd))}
 function sync(){const lv=ROLES[who][2];role=ROLES[who][1];if(lv==="sub"&&scope==="All")scope=SUBS[0];
  $("#sc").disabled=CLOUD&&lv==="sub";$("#sc").innerHTML=(lv==="county"?`<option value="All" ${scope==="All"?"selected":""}>All sub-counties</option>`:"")+SUBS.map(s=>`<option ${s===scope?"selected":""}>${s}</option>`).join("")}
